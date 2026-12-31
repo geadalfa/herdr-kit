@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { feedMenu, transfers, captionMode, heir, step, busy, buildProjects, checkouts, buildThreads, limitsOf, nextReset, matches, folderRows, guestsOf, near, sessionOf, neat, only, sections, turned, lively, loudest, nextUp, saying, tally, UNREAD } from "../herdr/mods/kit/model.js";
+import { feedMenu, transfers, captionMode, heir, step, busy, buildProjects, buildHistoryThreads, checkouts, buildThreads, limitsOf, nextReset, matches, folderRows, guestsOf, near, sessionOf, neat, only, sections, turned, lively, loudest, nextUp, saying, tally, UNREAD } from "../herdr/mods/kit/model.js";
 const id = (n: number) => `0000000${n}-0000-4000-8000-000000000000`;
 const now = new Date(2026, 11, 23, 15, 0).getTime(), min = 60_000;
 const claude = { key: "claude", name: "Claude Code", agent: true }, zsh = { key: "shell", name: "zsh", shell: true };
@@ -158,6 +158,22 @@ test("a chat without a session on disk is one thread, and an empty one is there 
   expect(one({ ...copy, updated: now, status: "working" })).toEqual([["chat:c1", "chat:c1", "c1", false, false]]);
   // An old thread that was only opened is no copy.
   expect([one(chat(1, { updated: 0 }))[0][3], one(chat(1, { updated: 0, open: 0 })), one(chat(1, { open: 0 })), one(chat(1, { open: 0 }), { every: true }).length]).toEqual([false, [], [], 1]);
+});
+test("history lists closed chats newest first, flat and without pinned duplicates", () => {
+  const sessions = [1, 2, 3, 4, 5].map(n => session(n));
+  const chats = [
+    chat(1, { open: 0, closed: now - 3 * min }),
+    chat(2, { open: 0, closed: now - 1 * min, parent: "c1" }),
+    chat(3, { open: 5, closed: 0 }),
+    chat(4, { open: 0, closed: now - 2 * min }),
+    chat(5, { open: 0, closed: now - 4 * min, updated: 0 }),
+  ];
+  const pins = [{ agent: "claude", session: id(4), title: "t4", project: "/w/app", updated: now - 2 * min }];
+  const h = buildHistoryThreads({ sessions, chats, pins, projectOf: (f: string) => f, visits: { since: 0, at: {} } });
+  expect(h.map((r: any) => r.title)).toEqual(["t2", "t1"]);
+  expect(h.every((r: any) => !r.kids && !r.under && !r.pinned)).toBe(true);
+  // The active list stays the open threads only.
+  expect(build({ sessions, chats }).map((r: any) => r.title)).toEqual(["t3"]);
 });
 test("children stand under their parent, the first one first, and only their question is news", () => {
   const rows = build({ chats: [chat(1), chat(2, { parent: "c1", open: 5 }), chat(3, { parent: "c1", open: 4, status: "blocked" }), chat(4, { parent: "gone" }), chat(5, { parent: "c1", open: 0 })], visits: { since: 0, at: {} } }), of = (t: string) => rows.find((r: any) => r.title === t);

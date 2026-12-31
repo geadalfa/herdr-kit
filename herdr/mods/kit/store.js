@@ -8,7 +8,7 @@ export { on } from "./openers.js";
 export { revealed };
 import { ready } from "./agents.js";
 import { lang, T } from "./lang.js";
-import { buildProjects, buildThreads, guestsOf, heir, LOOK, turned, UNREAD, usedOf } from "./model.js";
+import { buildHistoryThreads, buildProjects, buildThreads, guestsOf, heir, LOOK, turned, UNREAD, usedOf } from "./model.js";
 import { format } from "./code.js";
 import { mail, talk } from "./mail.js";
 import { leads, wrong } from "./talk.js";
@@ -159,6 +159,9 @@ export async function askProject(folders) {
 /** `every`: with the closed ones and those of other programs, for the search. */
 export const threads = (sessions, folders, chats, every = false) =>
   buildThreads({ sessions, chats, every, opened: chatShown() ? opened() : null, agents: agents(), terminals: terminals(), panes: panes(), spaces: spaces(), pins: pinnedThreads(), projectOf: folders.project, visits: visits(), drafts: Object.keys(shared(DRAFTS) ?? {}) });
+/** Closed chats for the History category; call only while History is open (lazy). */
+export const historyThreads = (sessions, folders, chats) =>
+  buildHistoryThreads({ sessions, chats, pins: pinnedThreads(), projectOf: folders.project, visits: visits(), drafts: Object.keys(shared(DRAFTS) ?? {}) });
 
 // The centre: the open terminals, or a chat in their place. One chat view shows any of them.
 const OPENED = "kit.open", DRAFT = "kit.draft", TASTE = "kit.taste";

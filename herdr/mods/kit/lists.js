@@ -15,6 +15,8 @@ import { wrong } from "./talk.js";
 import { folder, icon, iconButton, mark, programIcon, tone } from "./ui.js";
 
 const PAGE = 40;
+// History is lazy: only this many closed threads are drawn, the rest by a press, and only while History is open.
+const HISTORY_PAGE = 20;
 // Beside the threads: the projects in use, the rest by a press.
 const SOME = 6;
 // However many have finished, those at work stay in sight.
@@ -237,6 +239,23 @@ export class Sidebar {
     return [this.head(t, "projects", T("Projects"), list.length, { open, flip: () => { this.motion.flip("projects"); store.setFold("projects", open); } }, [this.adder(t)]),
       this.motion.fold("projects", open, () => v_flex().w_full().gap(1).children([...some.map(p => this.project(t, p)), ...(some.length < list.length ? [this.further(t, "more-projects", list.length - some.length, false, () => { this.allProjects = true; })] : [])]))].filter(Boolean);
   }
+  historyCount() { return this.chats.list.filter(c => !(c.open > 0) && c.closed && c.session).length; }
+  /** Closed threads under History; rows are built only while it is unfolded (lazy, no agent is started). */
+  historyPart(t, now) {
+    const count = this.historyCount();
+    if (!count) return null;
+    const open = store.folds().history === true;
+    const fold = { open, n: count, flip: () => { this.motion.flip("history"); store.setFold("history", !open); } };
+    const head = this.head(t, "history", T("History"), count, fold);
+    const body = () => {
+      const all = store.historyThreads(this.sessions, this.folders, this.chats.list).filter(r => !this.going.has(r.id));
+      const shown = this.shown.get("history") ?? HISTORY_PAGE, left = all.length - shown;
+      const more = left > 0 ? [this.further(t, "more-history", Math.min(left, HISTORY_PAGE), false, () => this.shown.set("history", shown + HISTORY_PAGE))] : [];
+      const rows = this.motion.rows("history", all.slice(0, shown).map(r => [r.chat ?? r.id, () => this.thread(t, r, now, false)]));
+      return v_flex().w_full().flex_none().children([...rows, ...(rows.length ? more : [])]);
+    };
+    return v_flex().w_full().flex_none().child(head).children([this.motion.fold("history", open, body)].filter(Boolean));
+  }
   threadRows(t, parts, now) {
     return parts.flatMap(({ id, title, rows: all }) => {
       // One on its way out has left the list already: the list itself folds it away.
@@ -276,15 +295,26 @@ export class Sidebar {
     const split = L.list === "split", picks = L.list === "both" || split && L.under === "none";
     this.only = picks && list.some(p => p.path === store.only()) ? store.only() : null;
     const of = new Map(list.map(p => [p.path, p])), chosen = this.only ? all.filter(r => r.project === this.only) : all, part = split && L.lower === "live" ? lively(chosen, this.held) : chosen;
-    const parts = L.list === "projects" ? [] : sections(part, now, { ...L, held: this.held });
+    const parts = L.list === "projects" ? [] : sections(part, now, L.list === "threads" ? { ...L, group: "none", held: this.held } : { ...L, held: this.held });
     if (L.count) for (const p of list) p.count = 0;
     if (L.count) for (const r of all) { const p = of.get(r.project); if (p) p.count++; }
     // Next and previous agent go down the list as it's drawn.
     const agents = all.filter(r => r.kind === "agent"), order = parts.length ? parts.flatMap(p => p.rows) : list.flatMap(p => agents.filter(r => r.project === p.path));
     setAgentOrder([...new Set([...order.filter(r => r.kind === "agent"), ...agents])].map(r => r.terminal));
-    const none = !all.length && !list.length ? [this.note(t, this.engine.error ?? (ready ? T("Nothing here yet. Start a new thread") : T("Loading…")))] : null;
+    const history = L.list === "threads" ? this.historyCount() : 0;
+    const none = !all.length && !list.length && !history ? [this.note(t, this.engine.error ?? (ready ? T("Nothing here yet. Start a new thread") : T("Loading…")))] : null;
     const tree = () => [this.head(t, "projects", T("Projects"), list.length, null, [this.adder(t)]), ...this.projectRows(t, all, list, now)];
-    const rows = none ?? (L.list === "projects" ? tree() : [...(L.list === "both" ? this.projectPart(t, list) : []), ...this.threadRows(t, parts, now)]);
+    // CEO workspace sidebar: two categories, Active (open threads) and History (closed, lazy loaded when unfolded).
+    const activeParts = L.list === "threads"
+      ? (parts.length ? parts.map(p => ({ ...p, title: T("Active") })) : [{ id: "all", title: T("Active"), rows: [] }])
+      : parts;
+    const activeRows = this.threadRows(t, activeParts, now);
+    const rows = none ?? (L.list === "projects" ? tree() : [
+      ...(L.list === "both" ? this.projectPart(t, list) : []),
+      ...activeRows,
+      ...(L.list === "threads" && !part.length ? [this.note(t, T("Nothing is running now"))] : []),
+      ...(L.list === "threads" ? [this.historyPart(t, now)].filter(Boolean) : []),
+    ]);
     const area = (id, kids, bar = "hover") => v_flex().id(`kit-${id}`).min_h(0).w_full().px(8).pb(8).overflow_y_scrollbar().mode(bar).track_scroll(this.scrolls[id]).children(kids);
     // A row that moved away from under a still pointer never hears that it left.
     const box = measured(v_flex().id("kit-list").size_full().min_h(0).on_hover((over, cx) => { if (over || this.hovered === null) return; this.hovered = null; cx.notify(); }), s => { this.high = s.h; }).text_size(this.z(13)).child(this.top(t));

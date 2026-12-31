@@ -80,6 +80,12 @@ test("closed it is nowhere but in the search, and comes back on top", async () =
   store.goTo(lastClosed(chats)); press(found("t1"));
   expect(list()).toEqual({ all: ["t1", "t2"] });
 });
+test("history category lists closed chats and keeps the active list unchanged", async () => {
+  sessions = [session(1), session(2)]; chats = [chat(1), chat(2)];
+  await store.putAway(row("t1"), engine);
+  expect(store.historyThreads(sessions, folders, chats).map((r: any) => r.title)).toEqual(["t1"]);
+  expect(list().all).toEqual(["t2"]);
+});
 test("closing the thread on screen brings its neighbour: the next one down, else the one above, else a new thread", async () => {
   sessions = [session(1), session(2), session(3)]; chats = [chat(1), chat(2), chat(3)];
   store.setRest(() => all(), () => chats);

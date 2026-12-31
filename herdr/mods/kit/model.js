@@ -169,6 +169,19 @@ export function buildThreads({ sessions, agents, terminals, panes, spaces, pins,
   }
   return rows.sort((a, b) => b.pinned - a.pinned || (a.pinned ? pinAt.get(a.key) - pinAt.get(b.key) : b.order - a.order || b.at - a.at));
 }
+/**
+ * Closed chats for the History category, newest first. Meant to be called only while History is
+ * unfolded: rows are built from chat metadata (`chats.json`), while transcripts stay on disk and no
+ * agent is started until a row is opened. Pinned ones stay in Active, children are listed flat.
+ */
+export function buildHistoryThreads({ sessions = [], chats = [], pins = [], projectOf, visits = { since: 0, at: {} }, drafts = [] }) {
+  const closed = new Map(chats.filter(c => !(c.open > 0) && c.closed && c.session && c.updated).map(c => [c.id, c]));
+  if (!closed.size) return [];
+  return buildThreads({ sessions, agents: [], terminals: [], panes: [], spaces: [], pins, projectOf, chats, every: true, visits, drafts })
+    .filter(r => r.kind === "past" && r.chat && closed.has(r.chat) && !r.pinned)
+    .map(({ kids, under, ...r }) => r)
+    .sort((a, b) => (closed.get(b.chat)?.closed ?? 0) - (closed.get(a.chat)?.closed ?? 0) || b.at - a.at);
+}
 /** What the mark of a thread with folded children tells: the most urgent of them all. */
 export const loudest = r => [r, ...r.kids ?? []].reduce((m, x) => (RANK[x.status] ?? 9) < (RANK[m] ?? 9) ? x.status : m, "idle");
 /** Statuses with how many of each, the most urgent first. */

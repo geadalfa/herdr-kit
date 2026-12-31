@@ -13,6 +13,11 @@ di sebuah thread, lalu **PM** memimpin dan memanggil subagent `techlead`, `swe`,
   memakai `roles.js` di atas.
 - **`store.js`**: `look()` memaksa `list: "threads"` sehingga sidebar hanya
   berisi daftar thread (recent tasks), bukan daftar project/role.
+- **`lists.js` + `model.js`**: sidebar dibagi menjadi dua kategori: **Active**
+  (thread terbuka) dan **History** (thread yang sudah di-close). History
+  collapsed secara default dan di-*lazy load*: barisnya baru dibangun dari
+  metadata chat saat kategori dibuka, 20 per halaman; transcript tetap di disk
+  dan tidak ada proses agent yang dijalankan sampai baris diklik.
 - **`model.js`**: path `\\?\F:\...` dirapikan sebelum dipakai sebagai project.
 - **`choice.js`**: nama provider panjang (`Bailian / DeepSeek ...`) dipendekkan
   di model picker.
