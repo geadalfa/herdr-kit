@@ -27,6 +27,15 @@ di sebuah thread, lalu **PM** memimpin dan memanggil subagent `techlead`, `swe`,
   - Semua memakai model `bailian/deepseek-v4.1-flash-1214`.
 - `opencode.json` — `default_agent: "pm"` untuk project chat umum.
 
+## Progress chat (berlaku untuk semua model)
+
+`extras/gemi-ceo/AGENTS.md` berisi blok aturan yang menyuruh agent menulis update
+progress singkat di antara langkah kerja (seperti Qoder: update → tool → update →
+jawaban final). Salin blok itu ke `AGENTS.md` dan `CLAUDE.md` di folder project
+(chat, PM, dll.), ke `~/.config/opencode/AGENTS.md`, `~/.claude/CLAUDE.md`, dan
+`~/.codex/AGENTS.md` supaya model apa pun (DeepSeek, Qwen, GLM, Claude, Codex…)
+memakai format yang sama.
+
 ## Cara pasang
 
 1. Salin `extras/gemi-ceo/opencode/agents/*.md` ke `~/.config/opencode/agents/`.
