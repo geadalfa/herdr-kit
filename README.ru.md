@@ -6,6 +6,22 @@
 
 **Спокойный [Herdr](https://herdr.dev) для тех, у кого работает сразу несколько агентов.** Слева открытые треды, посередине один чат для Claude Code, Codex, OpenCode, Kimi и других, справа файлы и изменения. Это отдельная раскладка: обычное окно Herdr остаётся как было, вернуться к нему можно одной командой.
 
+> **Форк — Gemi CEO Workspace** · ветка [`feat/ceo-workspace-subagent-roles`](https://github.com/geadalfa/herdr-kit/tree/feat/ceo-workspace-subagent-roles)
+> Этот форк [KirillSachkov/herdr-kit](https://github.com/KirillSachkov/herdr-kit) добавляет режим «CEO workspace»: один тред ведёт PM-агент, а остальная команда работает **внутри этого треда как субагенты OpenCode**.
+
+## Gemi CEO Workspace (форк)
+
+- **Один тред, один ведущий.** В выборе роли в composer остались только `Umum` (общий чат, ведёт PM) и `PM` (ведущий тред). `techlead`, `swe`, `qa`, `reviewer` и `scout` больше не отдельные проекты — это субагенты OpenCode (`mode: subagent`), которых PM вызывает через инструмент `task` в том же треде.
+- **Прогресс в чате для всех моделей.** `extras/gemi-ceo/AGENTS.md` добавляет правило: агент пишет короткое обновление прогресса между вызовами инструментов, в стиле Qoder: обновление → инструмент → обновление → … → финальный ответ. Скопируйте блок в `AGENTS.md`/`CLAUDE.md` проекта и глобальные файлы инструкций агентов.
+- **Сайдбар только с тредами.** Список остаётся плоским списком тредов (закрытые находятся поиском), без папок проектов и ролей.
+- **Аккуратнее выбор модели в Windows.** Длинные префиксы провайдеров (`Bailian / DeepSeek …`) сокращаются, расширенные пути Windows `\\?\` нормализуются до путей проекта.
+- **Готовый overlay.** Скопируйте `extras/gemi-ceo/opencode/agents/*.md` и `opencode.json`, установите мод из `herdr/mods/kit/`; подробности — в [extras/gemi-ceo/README.md](extras/gemi-ceo/README.md).
+
+<p align="center">
+  <img src="docs/images/gemi-ceo-roles.png" width="48%" alt="Выбор роли: Umum и PM">
+  <img src="docs/images/gemi-ceo-thread.png" width="48%" alt="Тред под управлением PM со списком субагентов">
+</p>
+
 Окно говорит по-русски и по-английски. Работает на macOS, Linux и [Windows](docs/windows.ru.md). С Herdr Kit можно [работать и с телефона](docs/mobile.ru.md).
 
 ![Тред с дочерним, чат и изменения](docs/images/changes-light.ru.png)

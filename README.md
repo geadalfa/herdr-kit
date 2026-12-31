@@ -6,6 +6,22 @@ English · [Русский](README.ru.md)
 
 **A calmer [Herdr](https://herdr.dev) for people who work with several coding agents at once.** Open threads on the left, one chat for Claude Code, Codex, OpenCode, Kimi and others in the middle, files and changes on the right. It is a separate layout: Herdr's own window stays as it is, one command away.
 
+> **Fork — Gemi CEO Workspace** · branch [`feat/ceo-workspace-subagent-roles`](https://github.com/geadalfa/herdr-kit/tree/feat/ceo-workspace-subagent-roles)
+> This fork of [KirillSachkov/herdr-kit](https://github.com/KirillSachkov/herdr-kit) adds a CEO workspace flow: one thread led by a PM agent, with the rest of the team working **inside that thread as OpenCode subagents**.
+
+## Gemi CEO Workspace (fork)
+
+- **One thread, one lead.** The composer role picker only offers `Umum` (general chat, PM leads) and `PM` (lead thread). `techlead`, `swe`, `qa`, `reviewer` and `scout` are no longer separate projects — they are OpenCode subagents (`mode: subagent`) called by the PM through the `task` tool inside the same thread.
+- **Progress chat for every model.** `extras/gemi-ceo/AGENTS.md` adds a rule so the agent writes a short progress update between tool calls, Qoder style: update → tool → update → … → final answer. Copy it to project `AGENTS.md`/`CLAUDE.md` and the global agent instruction files.
+- **Thread-only sidebar.** The sidebar stays a flat list of threads (closed threads are found via search), without project/role folders.
+- **Cleaner model picker on Windows.** Provider prefixes such as `Bailian / DeepSeek …` are shortened, and Windows `\\?\` extended paths are normalised before they become project paths.
+- **Ready overlay.** Copy `extras/gemi-ceo/opencode/agents/*.md` and `opencode.json`, install the mod under `herdr/mods/kit/`; details in [extras/gemi-ceo/README.md](extras/gemi-ceo/README.md).
+
+<p align="center">
+  <img src="docs/images/gemi-ceo-roles.png" width="48%" alt="Role picker: Umum and PM">
+  <img src="docs/images/gemi-ceo-thread.png" width="48%" alt="A thread led by PM listing the subagents it can delegate to">
+</p>
+
 ![A thread with a child under it, the chat and the changes](docs/images/changes-light.png)
 
 The window speaks English and Russian. Runs on macOS, Linux and [Windows](docs/windows.md). You can also [use Herdr Kit on your phone](docs/mobile.md).
