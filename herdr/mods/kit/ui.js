@@ -7,7 +7,7 @@ import { HUES, hueOf, initials } from "./model.js";
 import { pill } from "./motion.js";
 import { resolve, unlinked } from "./talk.js";
 
-const OURS = new Set(["download", "more", "fit", "phone", "code", "list", "tree", "comment", "arrow-up", "arrow-down", "chevron-up", "open", "shield", "copy", "globe", "tool", "agent", "think", "bolt", "stop", "play", "image", "worktree", "comet", "undo", "reload", "sliders", "unread", "handoff", "is-done", "is-blocked", "is-failed", "is-waiting"]);
+const OURS = new Set(["download", "more", "fit", "phone", "code", "list", "tree", "comment", "arrow-up", "arrow-down", "chevron-up", "open", "shield", "copy", "globe", "tool", "agent", "think", "bolt", "stop", "play", "image", "worktree", "comet", "deepseek-load", "undo", "reload", "sliders", "unread", "handoff", "is-done", "is-blocked", "is-failed", "is-waiting"]);
 export const icon = (name, size = 14) => svg(`mods/${OURS.has(name) ? "kit" : "workspace-chrome"}/${name}.svg`).size(size).flex_none();
 
 export const iconButton = (t, id, glyph, label, action, size = 14) => h_flex().id(id).size(24).flex_none().items_center().justify_center().rounded(6)
@@ -20,6 +20,8 @@ export const line = t => div().mx(8).my(4).h(1).flex_none().bg(t.border);
 
 /** Something goes on. Herdr turns a picture 30 times a second: the fading tail hides the steps a plain arc shows. */
 export const spinner = (size = 13) => icon("comet", size).spin(1300);
+/** DeepSeek-style loader for a chat that has not finished: blue-violet ring turning, breathing softly. */
+export const deepseekSpinner = (size = 14) => icon("deepseek-load", size).text_color("#4D6BFE").spin(900).loop("opacity", { from: 1, to: 0.55, period: 1100 });
 
 /** Copies, and says so with a tick for a moment. */
 let copied = null;

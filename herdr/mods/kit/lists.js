@@ -12,7 +12,7 @@ import { measured, pointer, zoom } from "./size.js";
 import * as store from "./store.js";
 import { Motion } from "./motion.js";
 import { wrong } from "./talk.js";
-import { folder, icon, iconButton, mark, programIcon, tone } from "./ui.js";
+import { deepseekSpinner, folder, icon, iconButton, mark, programIcon, tone } from "./ui.js";
 
 const PAGE = 40;
 // History is lazy: only this many closed threads are drawn, the rest by a press, and only while History is open.
@@ -155,9 +155,12 @@ export class Sidebar {
   }
   /** `nested`: under its project, in one line or two. `fold`: of its children, { open, n, flip }; `of`: the thread it's a child of. */
   thread(t, r, now, nested, { fold, of } = {}) {
-    const { z, y, look: L } = this, state = fold && !fold.open ? loudest(r) : r.status, quiet = state === "idle", hot = this.hovered === r.id, row = of || quiet && L.calm === "line" ? "line" : nested ? L.nest : L.row, dent = (nested && L.mark !== "none" ? z(23) : 0) + (of ? z(row === "line" && L.row === "card" && !nested ? 18 : 23) : 0), urgent = ["blocked", "failed", "done"].includes(state);
+    const { z, y, look: L } = this, state = fold && !fold.open ? loudest(r) : r.status, quiet = state === "idle", loading = state === "working", hot = this.hovered === r.id, row = of || quiet && L.calm === "line" ? "line" : nested ? L.nest : L.row, dent = (nested && L.mark !== "none" ? z(23) : 0) + (of ? z(row === "line" && L.row === "card" && !nested ? 18 : 23) : 0), urgent = ["blocked", "failed", "done"].includes(state);
     const where = r.elsewhere ? appName(r.elsewhere) : null, small = z(12), dim = s => div().flex_none().text_size(small).text_color(t.dim).child(s);
-    const lead = L.icon === "none" ? null : ["project", "letters"].includes(L.icon) && !nested && !of ? folder(t, r.project, z(14), L.icon === "letters", this.badges.get(r.project)) : programIcon(t, r, z(14));
+    // A chat that is still going shows the DeepSeek-style loader in the icon place, instead of the folder/agent icon.
+    const lead = loading
+      ? h_flex().size(z(16)).flex_none().items_center().justify_center().accessibility_label(T("Working")).tooltip(T("Working")).child(deepseekSpinner(z(15)))
+      : L.icon === "none" ? null : ["project", "letters"].includes(L.icon) && !nested && !of ? folder(t, r.project, z(14), L.icon === "letters", this.badges.get(r.project)) : programIcon(t, r, z(14));
     const title = div().min_w(0).truncate().text_color(quiet && !r.active && (nested || of || L.calm === "line") ? t.muted : t.foreground).when(urgent, el => el.font_medium()).child(r.title);
     // Under the pointer the buttons take the place of the time; the mark stays.
     const act = hot ? [
@@ -168,7 +171,7 @@ export class Sidebar {
     this.seq.push(r);
     // While ⌘ or Ctrl is held, the first nine say which digit opens them.
     const nth = holding() ? store.placeOf(r) : null;
-    const time = dim(nested && where ? where : ago(r.at, now)), said = act.length ? act : row === "two" || row === "line" && !quiet ? [] : [time], right = h_flex().flex_none().h(z(20)).gap(6).items_center().child(h_flex().flex_none().items_center().children(said)).children(nth ? [cap(t, nth, small)] : quiet ? [] : [mark(t, state)])
+    const time = dim(nested && where ? where : ago(r.at, now)), said = act.length ? act : row === "two" || row === "line" && !quiet ? [] : [time], right = h_flex().flex_none().h(z(20)).gap(6).items_center().child(h_flex().flex_none().items_center().children(said)).children(nth ? [cap(t, nth, small)] : quiet || loading ? [] : [mark(t, state)])
       .children(fold ? [h_flex().id(`kids-${r.id}`).h(z(20)).px(5).gap(2).mr(-5).flex_none().items_center().rounded(5).text_size(small).text_color(t.dim).hover(s => s.bg(t.raised).text_color(t.foreground)).tooltip(fold.open ? T("Collapse the child threads") : T("Show the child threads")).accessibility_label(T("Child threads"))
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => { cx.stop_propagation(); fold.flip(cx); cx.notify(); }).children(fold.open ? [] : [String(fold.n)]).child(icon(fold.open ? "chevron-down" : "chevron-right", 11))] : []);
     // What it asks or has said tells more than its branch.

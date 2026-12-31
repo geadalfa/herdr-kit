@@ -18,6 +18,9 @@ di sebuah thread, lalu **PM** memimpin dan memanggil subagent `techlead`, `swe`,
   collapsed secara default dan di-*lazy load*: barisnya baru dibangun dari
   metadata chat saat kategori dibuka, 20 per halaman; transcript tetap di disk
   dan tidak ada proses agent yang dijalankan sampai baris diklik.
+- **`ui.js` + `deepseek-load.svg`**: thread yang masih berjalan (`working`)
+  menampilkan icon loading animasi biru ala DeepSeek (ring berputar + pulse) di
+  kolom icon sidebar, menggantikan icon folder/agent.
 - **`model.js`**: path `\\?\F:\...` dirapikan sebelum dipakai sebagai project.
 - **`choice.js`**: nama provider panjang (`Bailian / DeepSeek ...`) dipendekkan
   di model picker.
