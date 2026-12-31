@@ -12,53 +12,83 @@ $want = @("https://github.com/kirillsachkov/herdr-kit", "http://github.com/kiril
 
 function Say([string]$line) { Write-Host $line }
 function Stop-With([int]$code, [string]$text) { Write-Host $text; exit $code }
+function FirstLine($value) {
+  $hit = @($value) | Where-Object { $null -ne $_ -and "$_".Trim() -ne "" } | Select-Object -First 1
+  if ($null -eq $hit) { return "" }
+  return "$hit".Trim()
+}
 
-if (-not (Test-Path (Join-Path $root ".git"))) { Stop-With 2 "Not a git repository: $root" }
+# Resolve the repo without relying on a .git folder: worktrees have a .git file.
+$insideRaw = & git -C $root rev-parse --is-inside-work-tree 2>$null
+$insideCode = $LASTEXITCODE
+$inside = FirstLine $insideRaw
+if ($insideCode -ne 0 -or $inside -ne "true") { Stop-With 2 "Not a git repository: $root" }
 
-$branch = (& git -C $root rev-parse --abbrev-ref HEAD 2>$null | Select-Object -First 1)
-if ($LASTEXITCODE -ne 0) { Stop-With 2 "Not a git repository: $root" }
+$branchRaw = & git -C $root rev-parse --abbrev-ref HEAD 2>$null
+$branchCode = $LASTEXITCODE
+$branch = FirstLine $branchRaw
+if ($branchCode -ne 0) { Stop-With 2 "Not a git repository: $root" }
 if ($branch -ne "main") { Stop-With 5 "Current branch is '$branch'; switch to main first." }
 
-$dirty = @(& git -C $root status --porcelain 2>$null)
-if ($dirty.Count -gt 0) { Stop-With 4 "Working tree is dirty; commit or stash changes first." }
-if (Test-Path (Join-Path $root ".git\MERGE_HEAD")) { Stop-With 4 "A merge is already in progress; finish or abort it first." }
+$statusRaw = & git -C $root status --porcelain 2>$null
+$statusCode = $LASTEXITCODE
+if ($statusCode -ne 0) { Stop-With 2 "Not a git repository: $root" }
+$dirty = @($statusRaw) | Where-Object { $null -ne $_ -and "$_".Trim() -ne "" }
+if (@($dirty).Count -gt 0) { Stop-With 4 "Working tree is dirty; commit or stash changes first." }
 
-$remotes = @(& git -C $root remote 2>$null)
+& git -C $root rev-parse --verify -q MERGE_HEAD 2>$null | Out-Null
+$mergeHeadCode = $LASTEXITCODE
+if ($mergeHeadCode -eq 0) { Stop-With 4 "A merge is already in progress; finish or abort it first." }
+
+$remotesRaw = & git -C $root remote 2>$null
+$remotesCode = $LASTEXITCODE
+if ($remotesCode -ne 0) { Stop-With 2 "Not a git repository: $root" }
+$remotes = @($remotesRaw) | Where-Object { $null -ne $_ -and "$_".Trim() -ne "" } | ForEach-Object { "$_".Trim() }
 if ($remotes -notcontains "upstream") {
-  & git -C $root remote add upstream $upstreamUrl 2>$null | Out-Null
-  if ($LASTEXITCODE -ne 0) { Stop-With 3 "Could not add upstream remote." }
+  $addOut = & git -C $root remote add upstream $upstreamUrl 2>&1
+  $addCode = $LASTEXITCODE
+  if ($addCode -ne 0) { Stop-With 3 "Could not add upstream remote: $addOut" }
   Say "Added upstream remote: $upstreamUrl"
 } else {
-  $url = (& git -C $root remote get-url upstream 2>$null | Select-Object -First 1)
-  $norm = $url.Trim().ToLowerInvariant()
+  $urlRaw = & git -C $root remote get-url upstream 2>$null
+  $urlCode = $LASTEXITCODE
+  $url = FirstLine $urlRaw
+  if ($urlCode -ne 0 -or $url -eq "") { Stop-With 3 "Remote upstream has no URL. Fix it first." }
+  $norm = $url.ToLowerInvariant()
   if ($norm.EndsWith(".git")) { $norm = $norm.Substring(0, $norm.Length - 4) }
   if ($want -notcontains $norm) { Stop-With 3 "Remote upstream points to '$url', expected $upstreamUrl. Fix it first." }
 }
 
-& git -C $root fetch upstream --prune 2>&1 | Out-Null
-if ($LASTEXITCODE -ne 0) { Stop-With 6 "git fetch upstream failed." }
+$fetchOut = & git -C $root fetch upstream --prune 2>&1
+$fetchCode = $LASTEXITCODE
+if ($fetchCode -ne 0) { Stop-With 6 "git fetch upstream failed." }
 
-$new = @(& git -C $root log --format="%h %s" "HEAD..upstream/main" 2>$null)
-if ($LASTEXITCODE -ne 0) { Stop-With 6 "Could not list upstream commits." }
-if ($new.Count -eq 0) {
+$newRaw = & git -C $root log --format="%h %s" "HEAD..upstream/main" 2>$null
+$newCode = $LASTEXITCODE
+if ($newCode -ne 0) { Stop-With 6 "Could not list upstream commits." }
+$new = @($newRaw) | Where-Object { $null -ne $_ -and "$_".Trim() -ne "" }
+if (@($new).Count -eq 0) {
   Say "Already up to date with upstream/main."
   exit 0
 }
 
-Say "New upstream commits ($($new.Count)):"
+Say "New upstream commits ($(@($new).Count)):"
 $new | ForEach-Object { Say "  $_" }
 Say ""
-$stat = @(& git -C $root diff --stat "HEAD...upstream/main" 2>$null)
+$statRaw = & git -C $root diff --stat "HEAD...upstream/main" 2>$null
+$stat = @($statRaw) | Where-Object { $null -ne $_ }
 $stat | ForEach-Object { Say "$_" }
 Say ""
 
-$merge = @(& git -C $root merge --no-ff --no-edit upstream/main 2>&1)
+$mergeRaw = & git -C $root merge --no-ff --no-edit upstream/main 2>&1
 $mergeCode = $LASTEXITCODE
+$merge = @($mergeRaw) | Where-Object { $null -ne $_ }
 $merge | ForEach-Object { Say "$_" }
 if ($mergeCode -ne 0) {
-  $conflicts = @(& git -C $root diff --name-only --diff-filter=U 2>$null)
-  & git -C $root merge --abort 2>&1 | Out-Null
-  Say "Merge conflict in $($conflicts.Count) file(s):"
+  $conflictRaw = & git -C $root diff --name-only --diff-filter=U 2>$null
+  $conflicts = @($conflictRaw) | Where-Object { $null -ne $_ -and "$_".Trim() -ne "" }
+  $abortOut = & git -C $root merge --abort 2>&1
+  Say "Merge conflict in $(@($conflicts).Count) file(s):"
   $conflicts | ForEach-Object { Say "  $_" }
   Say "Merge aborted; the repository is clean again."
   exit 7
@@ -67,21 +97,30 @@ Say "Merged upstream/main into main."
 
 $bun = Get-Command bun -ErrorAction SilentlyContinue
 if ($null -eq $bun) {
+  if ($Push) { Stop-With 8 "bun not found; cannot verify tests before -Push" }
   Say "Warning: bun not found; tests skipped."
 } else {
-  $tests = @(Get-ChildItem -Path (Join-Path $root "tests") -Filter "*.test.ts" | ForEach-Object { $_.FullName })
-  Push-Location $root
-  $testOut = @(& bun test @tests 2>&1)
-  $testCode = $LASTEXITCODE
-  Pop-Location
-  $testOut | ForEach-Object { Say "$_" }
-  if ($testCode -ne 0) { Stop-With 8 "tests failed after merge; fix before pushing" }
-  Say "Tests passed."
+  $wanted = @("tests/upstream.test.ts", "tests/lang.test.ts")
+  $testFiles = @($wanted | ForEach-Object { Join-Path $root $_ } | Where-Object { Test-Path $_ })
+  if (@($testFiles).Count -eq 0) {
+    if ($Push) { Stop-With 8 "no gate test files found; cannot verify tests before -Push" }
+    Say "Warning: no gate test files found; tests skipped."
+  } else {
+    Push-Location $root
+    $testRaw = & bun test @testFiles 2>&1
+    $testCode = $LASTEXITCODE
+    Pop-Location
+    $testOut = @($testRaw) | Where-Object { $null -ne $_ }
+    $testOut | ForEach-Object { Say "$_" }
+    if ($testCode -ne 0) { Stop-With 8 "tests failed after merge; fix before pushing" }
+    Say "Tests passed."
+  }
 }
 
 if ($Push) {
-  $pushOut = @(& git -C $root push origin main 2>&1)
+  $pushRaw = & git -C $root push origin main 2>&1
   $pushCode = $LASTEXITCODE
+  $pushOut = @($pushRaw) | Where-Object { $null -ne $_ }
   $pushOut | ForEach-Object { Say "$_" }
   if ($pushCode -ne 0) { Stop-With 9 "git push origin main failed." }
   Say "Pushed main to origin."

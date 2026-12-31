@@ -57,7 +57,8 @@ export async function checkUpstream({ tell = true } = {}) {
     } catch { compare = { ok: false, error: "offline" }; }
     const next = stateOf(prev, { compare, at });
     try {
-      setShared(STATE_KEY, next);
+      const same = prev.ahead === next.ahead && prev.behind === next.behind && prev.headSha === next.headSha && prev.error === next.error && JSON.stringify(prev.commits) === JSON.stringify(next.commits);
+      if (!same) setShared(STATE_KEY, next);
       const hot = due(next);
       if (Boolean(shared(BADGE_KEY)) !== hot) setShared(BADGE_KEY, hot);
       if (tell && shouldTell(next, told)) {
@@ -66,8 +67,8 @@ export async function checkUpstream({ tell = true } = {}) {
       }
     } catch { /* Shared state may be unavailable while the window closes. */ }
     return next;
-  })();
-  try { return await runningUpstream; } finally { runningUpstream = null; }
+  })().finally(() => { runningUpstream = null; });
+  return runningUpstream;
 }
 
 export function watchUpstream(cx, delay = FIRST) {
@@ -128,7 +129,12 @@ export class Updates {
   }
   render(t) {
     const s = this.s ?? {}, a = s.available, u = this.up ?? readState(shared(STATE_KEY));
-    const upError = u.error === "rate-limit" ? T("GitHub API rate limit reached. Try again later.") : u.error ? T("Could not check upstream") : "";
+    const upText = u.error === "rate-limit" ? T("GitHub API rate limit reached. Try again later.")
+      : u.error ? T("Could not check upstream")
+      : u.ahead > 0 ? Tn(u.ahead, "{} new upstream commit", "{} new upstream commits")
+      : u.at > 0 ? T("Upstream is up to date")
+      : "—";
+    const upColor = u.error ? t.blocked : u.ahead > 0 ? t.accent : t.muted;
     const button = (id, label, fn, on = false) => h_flex().id("upd-" + id).h(28).px(9).flex_none().items_center().rounded(7)
       .bg(on ? t.selected : t.surface).text_color(on ? t.accent : t.foreground)
       .when(id === "install", el => el.bg(t.accent).text_color(t.accent_foreground))
@@ -153,9 +159,8 @@ export class Updates {
           button("prefetch", (s.prefetch ? "✓ " : "○ ") + T("Download in background"), cx => set(cx,"prefetch",!s.prefetch),s.prefetch)),
       row(button("check",T("Check now"),cx => this.send(cx,"check"),true), div().text_color(t.muted).child(this.busy ? (this.busy === "install" ? T("Downloading package…") : this.busy === "installing" ? T("Verifying and installing…") : T("Working…")) : s.checked ? T("Last checked") + "  " + stamp(s.checked) : "")),
       row(div().child(T("Upstream")),
-          div().text_color(u.ahead > 0 ? t.accent : t.muted).child(u.ahead > 0 ? Tn(u.ahead, "{} new upstream commit", "{} new upstream commits") : T("Upstream is up to date")),
+          div().text_color(upColor).child(upText),
           button("upstream", this.upBusy ? T("Working…") : T("Check upstream"), cx => this.checkUp(cx))),
-      upError && div().text_color(t.blocked).child(upError),
       div().text_color(t.muted).child(T("Upstream changes are not installed automatically") + " · " + T("Ask Gemi to pull them into the fork")),
       v_flex().id("upd-notes").flex_1().min_h(0).gap(7).overflow_y_scroll().children([
         this.error && div().text_color(this.error === T("No build has been published for this channel yet.") ? t.muted : t.blocked).child(this.error),

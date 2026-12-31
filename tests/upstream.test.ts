@@ -72,11 +72,13 @@ test("parseCompare handles no new commits", () => {
   expect(r.headSha).toBe("");
 });
 
-test("parseCompare falls back to the base sha when commits are missing", () => {
-  const r = parseCompare({ ahead_by: 2, behind_by: 1, base_commit: { sha: "base123" } });
+test("parseCompare keeps headSha empty when commits are missing", () => {
+  const r = parseCompare({ ahead_by: 2, behind_by: 1, base_commit: { sha: "base123" }, merge_base_commit: { sha: "merge123" } });
   expect(r.ok).toBe(true);
-  expect(r.headSha).toBe("base123");
+  expect(r.ahead).toBe(2);
+  expect(r.headSha).toBe("");
   expect(r.commits).toEqual([]);
+  expect(shouldTell({ v: 1, at: 1, ahead: 2, behind: 1, headSha: r.headSha, commits: r.commits, error: null }, new Set())).toBe(false);
 });
 
 test("parseCompare keeps the last MAX_COMMITS and the real head", () => {

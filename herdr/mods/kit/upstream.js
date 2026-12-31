@@ -36,7 +36,7 @@ export function parseCompare(raw) {
   }
   const list = Array.isArray(json.commits) ? json.commits : [];
   const last = [...list].reverse().find(c => c && String(c.sha || ""));
-  const headSha = last ? String(last.sha) : String(json.merge_base_commit?.sha || json.base_commit?.sha || "");
+  const headSha = last ? String(last.sha) : "";
   const commits = list.slice(-MAX_COMMITS)
     .map(c => ({ sha: String(c?.sha || ""), title: firstLine(c?.commit?.message) }))
     .filter(c => c.sha);

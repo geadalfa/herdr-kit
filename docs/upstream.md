@@ -18,6 +18,7 @@ powershell -NoProfile -File scripts/upstream-pull.ps1
 
 - Without `-Push` the script merges locally only and prints the push command.
 - With `-Push` it pushes `main` to `origin` after the merge and the tests pass.
+- After a merge it runs `bun test tests/upstream.test.ts tests/lang.test.ts`; a failure exits with code 8. Without bun it only warns unless `-Push` is set, and `-Push` then exits with code 8 instead of pushing unverified.
 - On a conflict it aborts the merge, lists the files and exits with code 7.
 
 ## Engine updates
