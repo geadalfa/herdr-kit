@@ -6,7 +6,7 @@
 
 **Спокойный [Herdr](https://herdr.dev) для тех, у кого работает сразу несколько агентов.** Слева открытые треды, посередине один чат для Claude Code, Codex, OpenCode, Kimi и других, справа файлы и изменения. Это отдельная раскладка: обычное окно Herdr остаётся как было, вернуться к нему можно одной командой.
 
-> **Форк — Gemi CEO Workspace** · ветка [`feat/ceo-workspace-subagent-roles`](https://github.com/geadalfa/herdr-kit/tree/feat/ceo-workspace-subagent-roles)
+> **Форк — Gemi CEO Workspace** · ветка [`main`](https://github.com/geadalfa/herdr-kit/tree/main)
 > Этот форк [KirillSachkov/herdr-kit](https://github.com/KirillSachkov/herdr-kit) добавляет режим «CEO workspace»: один тред ведёт PM-агент, а остальная команда работает **внутри этого треда как субагенты OpenCode**.
 
 ## Gemi CEO Workspace (форк)

@@ -6,7 +6,7 @@ English · [Русский](README.ru.md)
 
 **A calmer [Herdr](https://herdr.dev) for people who work with several coding agents at once.** Open threads on the left, one chat for Claude Code, Codex, OpenCode, Kimi and others in the middle, files and changes on the right. It is a separate layout: Herdr's own window stays as it is, one command away.
 
-> **Fork — Gemi CEO Workspace** · branch [`feat/ceo-workspace-subagent-roles`](https://github.com/geadalfa/herdr-kit/tree/feat/ceo-workspace-subagent-roles)
+> **Fork — Gemi CEO Workspace** · branch [`main`](https://github.com/geadalfa/herdr-kit/tree/main)
 > This fork of [KirillSachkov/herdr-kit](https://github.com/KirillSachkov/herdr-kit) adds a CEO workspace flow: one thread led by a PM agent, with the rest of the team working **inside that thread as OpenCode subagents**.
 
 ## Gemi CEO Workspace (fork)
