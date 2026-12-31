@@ -269,7 +269,7 @@ function open(spec) {
   overlay = openOverlay({ mod: "kit", ...spec });
 }
 export const openMobile = () => open({ kind: "dialog", width: 436, height: 514, props: { view: "mobile" } });
-export const openUpdates = () => open({ kind: "dialog", width: 540, height: 442, props: { view: "updates" } });
+export const openUpdates = () => open({ kind: "dialog", width: 540, height: 520, props: { view: "updates" } });
 export const openSearch = () => open({ kind: "dialog", width: 560, height: 440, props: { view: "search" } });
 export const openKeys = () => open({ kind: "dialog", width: 720, height: 560, props: { view: "keys" } });
 export const openSave = file => open({ kind: "dialog", width: 470, height: 214, props: { view: "save", file } });

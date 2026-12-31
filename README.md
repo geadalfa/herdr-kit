@@ -16,6 +16,7 @@ English · [Русский](README.ru.md)
 - **Thread-only sidebar.** The sidebar stays a flat list of threads, without project/role folders.
 - **Active + History, lazy History.** Open threads sit under `Active`; closed threads stay under a collapsed `History` category and are built lazily in pages of 20 only when unfolded, so they take no RAM or agent processes until opened. A thread that is still working or waiting on subagents/background jobs shows a blue DeepSeek-style animated loading ring in its sidebar row.
 - **Cleaner model picker on Windows.** Provider prefixes such as `Bailian / DeepSeek …` are shortened, and Windows `\\?\` extended paths are normalised before they become project paths.
+- **Upstream check.** Opening Herdr shows a toast and a badge when `KirillSachkov/herdr-kit` `main` has commits the fork lacks; the Kit updates dialog has an Upstream row, and nothing is installed automatically. See [docs/upstream.md](docs/upstream.md).
 - **Ready overlay.** Copy `extras/gemi-ceo/opencode/agents/*.md` and `opencode.json`, install the mod under `herdr/mods/kit/`; details in [extras/gemi-ceo/README.md](extras/gemi-ceo/README.md).
 
 <p align="center">

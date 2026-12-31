@@ -805,5 +805,14 @@ export default {
   "Same as the system": "Как в системе",
   "The agent hasn't read it yet": "Агент ещё не прочитал",
   "It's sent. The agent looks at new messages between its steps, a long command holds it up": "Отправлено. Агент смотрит новые сообщения между шагами, долгая команда его задерживает",
-  "What agents have already done stays in the language it was written in": "То, что агенты уже сделали, останется на прежнем языке"
+  "What agents have already done stays in the language it was written in": "То, что агенты уже сделали, останется на прежнем языке",
+  "Upstream": "Апстрим",
+  "Upstream is up to date": "Апстрим не отстаёт",
+  "{} new upstream commit|{} new upstream commits": "{} новый коммит в апстриме|{} новых коммита в апстриме|{} новых коммитов в апстриме",
+  "Check upstream": "Проверить апстрим",
+  "Could not check upstream": "Не удалось проверить апстрим",
+  "GitHub API rate limit reached. Try again later.": "Лимит GitHub API исчерпан. Попробуйте позже.",
+  "Upstream updates available": "Доступны обновления апстрима",
+  "Upstream changes are not installed automatically": "Изменения апстрима не устанавливаются автоматически",
+  "Ask Gemi to pull them into the fork": "Попросите Gemi влить их в форк"
 };

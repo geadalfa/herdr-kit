@@ -2,8 +2,10 @@ import { div } from "gpui-kit";
 import { Input, InputState, h_flex, v_flex } from "gpui-base";
 import { checking, exec, notify, shared, setShared } from "herdr";
 import { BIN } from "./engine.js";
-import { T } from "./lang.js";
+import { T, Tn } from "./lang.js";
+import { nativeWindows } from "./platform.js";
 import { openUpdates, dismiss } from "./store.js";
+import { BADGE_KEY, FIRST, INTERVAL, STATE_KEY, curlArgs, due, notice, parseCompare, readState, shortSha, shouldTell, stateOf } from "./upstream.js";
 
 const short = id => (id || "").replace(/-([0-9a-f]{40})$/i, (_, sha) => " · " + sha.slice(0, 8));
 function message(raw) {
@@ -36,17 +38,70 @@ export function watchUpdates(cx, delay = 12000) {
   }));
 }
 
+const told = new Set();
+let runningUpstream = null;
+
+// Compare API via curl. Nothing is downloaded or installed; the state only feeds the toast, badge and dialog.
+export async function checkUpstream({ tell = true } = {}) {
+  if (runningUpstream) return runningUpstream;
+  runningUpstream = (async () => {
+    const prev = readState(shared(STATE_KEY));
+    const at = Date.now();
+    let compare;
+    try {
+      const r = await exec(nativeWindows ? "curl.exe" : "curl", curlArgs(), { timeout: 30000 });
+      if (r.code !== 0) {
+        const parsed = r.stdout ? parseCompare(r.stdout) : null;
+        compare = parsed && !parsed.ok && parsed.error !== "bad-json" ? parsed : { ok: false, error: "offline" };
+      } else compare = parseCompare(r.stdout);
+    } catch { compare = { ok: false, error: "offline" }; }
+    const next = stateOf(prev, { compare, at });
+    try {
+      setShared(STATE_KEY, next);
+      const hot = due(next);
+      if (Boolean(shared(BADGE_KEY)) !== hot) setShared(BADGE_KEY, hot);
+      if (tell && shouldTell(next, told)) {
+        told.add(next.headSha);
+        notify({ ...notice(next), level: "info", timeout: 12000 });
+      }
+    } catch { /* Shared state may be unavailable while the window closes. */ }
+    return next;
+  })();
+  try { return await runningUpstream; } finally { runningUpstream = null; }
+}
+
+export function watchUpstream(cx, delay = FIRST) {
+  cx.timer.after(delay, cx => cx.spawn(async cx => {
+    try { await checkUpstream(); } catch { /* The dialog shows the stored error. */ }
+    watchUpstream(cx, INTERVAL);
+  }));
+}
+
 export function updateButton(t) {
+  const hot = Boolean(shared(badge) || shared(BADGE_KEY));
   return h_flex().id("kit-updates").h(24).px(6).rounded(6).items_center().cursor_pointer()
-    .text_color(shared(badge) ? t.accent : t.dim).hover(s => s.bg(t.hover).text_color(t.foreground))
-    .tooltip(T("Kit updates")).on_click(openUpdates).child(shared(badge) ? "↑ ●" : "↑");
+    .text_color(hot ? t.accent : t.dim).hover(s => s.bg(t.hover).text_color(t.foreground))
+    .tooltip(shared(BADGE_KEY) ? T("Upstream updates available") : T("Kit updates")).on_click(openUpdates).child(hot ? "↑ ●" : "↑");
 }
 
 export class Updates {
   constructor(cx) {
     this.repo = InputState.new({ placeholder: "owner/repo" });
     this.branch = InputState.new({ placeholder: "main" });
-    if (!checking()) this.send(cx, "status");
+    this.up = readState(shared(STATE_KEY));
+    if (!checking()) {
+      this.send(cx, "status");
+      this.checkUp(cx);
+    }
+  }
+  checkUp(cx) {
+    if (this.upBusy) return;
+    this.upBusy = true;
+    cx.spawn(async cx => {
+      try { this.up = await checkUpstream({ tell: false }); } catch { /* Keep the previous state. */ }
+      this.upBusy = false;
+      cx.notify();
+    });
   }
   send(cx, ...args) {
     if (this.busy) return;
@@ -72,7 +127,8 @@ export class Updates {
     });
   }
   render(t) {
-    const s = this.s ?? {}, a = s.available;
+    const s = this.s ?? {}, a = s.available, u = this.up ?? readState(shared(STATE_KEY));
+    const upError = u.error === "rate-limit" ? T("GitHub API rate limit reached. Try again later.") : u.error ? T("Could not check upstream") : "";
     const button = (id, label, fn, on = false) => h_flex().id("upd-" + id).h(28).px(9).flex_none().items_center().rounded(7)
       .bg(on ? t.selected : t.surface).text_color(on ? t.accent : t.foreground)
       .when(id === "install", el => el.bg(t.accent).text_color(t.accent_foreground))
@@ -96,10 +152,16 @@ export class Updates {
       row(button("notify", (s.notify ? "✓ " : "○ ") + T("Show notifications"), cx => set(cx,"notify",!s.notify),s.notify),
           button("prefetch", (s.prefetch ? "✓ " : "○ ") + T("Download in background"), cx => set(cx,"prefetch",!s.prefetch),s.prefetch)),
       row(button("check",T("Check now"),cx => this.send(cx,"check"),true), div().text_color(t.muted).child(this.busy ? (this.busy === "install" ? T("Downloading package…") : this.busy === "installing" ? T("Verifying and installing…") : T("Working…")) : s.checked ? T("Last checked") + "  " + stamp(s.checked) : "")),
+      row(div().child(T("Upstream")),
+          div().text_color(u.ahead > 0 ? t.accent : t.muted).child(u.ahead > 0 ? Tn(u.ahead, "{} new upstream commit", "{} new upstream commits") : T("Upstream is up to date")),
+          button("upstream", this.upBusy ? T("Working…") : T("Check upstream"), cx => this.checkUp(cx))),
+      upError && div().text_color(t.blocked).child(upError),
+      div().text_color(t.muted).child(T("Upstream changes are not installed automatically") + " · " + T("Ask Gemi to pull them into the fork")),
       v_flex().id("upd-notes").flex_1().min_h(0).gap(7).overflow_y_scroll().children([
         this.error && div().text_color(this.error === T("No build has been published for this channel yet.") ? t.muted : t.blocked).child(this.error),
         a ? div().font_semibold().text_color(t.accent).tooltip(a.id).child(short(a.id)) : s.checked && div().child(T("Kit is up to date")),
         a && div().w_full().child(a.notes),
+        ...(u.commits || []).slice(-8).reverse().map(c => div().flex_none().truncate().text_color(t.muted).child(shortSha(c.sha) + " · " + c.title)),
         ...(s.history || []).map(h => div().text_color(t.muted).child(stamp(h.at) + " · " + short(h.id))),
       ].filter(Boolean)),
       s.pending ? row(button("cancel",T("Cancel scheduled update"),cx => this.send(cx,"cancel")),div().truncate().child(short(s.pending.tag))) :

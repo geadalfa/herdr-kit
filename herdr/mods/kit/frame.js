@@ -317,12 +317,12 @@ export class Bar {
 
 const SAMPLE = { claude: { windows: [{ name: "5h", plan: true, percent: 42, resets: 1 }, { name: "Week", plan: true, percent: 91, resets: null }] }, codex: { windows: [], error: "no" } };
 
-import { watchUpdates, updateButton } from "./updates.js";
+import { watchUpdates, watchUpstream, updateButton } from "./updates.js";
 
 /** One line: what's left of each plan, and Herdr's settings. Click for the full breakdown. */
 export class Foot {
   constructor(cx) {
-    if (!checking()) watchUpdates(cx);
+    if (!checking()) { watchUpdates(cx); watchUpstream(cx); }
     this.data = checking() ? SAMPLE : null;
     this.engine = new Engine(cx, ["usage"], (_topic, d) => { this.data = d; });
   }
