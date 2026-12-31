@@ -12,7 +12,7 @@ English · [Русский](README.ru.md)
 ## Gemi CEO Workspace (fork)
 
 - **One thread, one lead.** The composer role picker only offers `Umum` (general chat, PM leads) and `PM` (lead thread). `techlead`, `swe`, `qa`, `reviewer` and `scout` are no longer separate projects — they are OpenCode subagents (`mode: subagent`) called by the PM through the `task` tool inside the same thread.
-- **Progress chat for every model.** `extras/gemi-ceo/AGENTS.md` adds a rule so the agent writes a short progress update between tool calls, Qoder style: update → tool → update → … → final answer. Copy it to project `AGENTS.md`/`CLAUDE.md` and the global agent instruction files.
+- **Progress chat for every model.** `extras/gemi-ceo/AGENTS.md` adds a rule so the agent batches several tool calls first, then writes one longer progress update: a summary of what just finished plus the next step, and so on. Copy it to project `AGENTS.md`/`CLAUDE.md` and the global agent instruction files.
 - **Thread-only sidebar.** The sidebar stays a flat list of threads, without project/role folders.
 - **Active + History, lazy History.** Open threads sit under `Active`; closed threads stay under a collapsed `History` category and are built lazily in pages of 20 only when unfolded, so they take no RAM or agent processes until opened. A thread that is still working or waiting on subagents/background jobs shows a blue DeepSeek-style animated loading ring in its sidebar row.
 - **Cleaner model picker on Windows.** Provider prefixes such as `Bailian / DeepSeek …` are shortened, and Windows `\\?\` extended paths are normalised before they become project paths.

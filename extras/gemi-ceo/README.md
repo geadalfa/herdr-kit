@@ -38,10 +38,12 @@ di sebuah thread, lalu **PM** memimpin dan memanggil subagent `techlead`, `swe`,
 
 ## Progress chat (berlaku untuk semua model)
 
-`extras/gemi-ceo/AGENTS.md` berisi blok aturan yang menyuruh agent menulis update
-progress singkat di antara langkah kerja (seperti Qoder: update → tool → update →
-jawaban final). Salin blok itu ke `AGENTS.md` dan `CLAUDE.md` di folder project
-(chat, PM, dll.), ke `~/.config/opencode/AGENTS.md`, `~/.claude/CLAUDE.md`, dan
+`extras/gemi-ceo/AGENTS.md` berisi blok aturan: agent TIDAK menulis update di
+antara tiap tool call. Jalankan dulu beberapa tool/command sebagai satu batch,
+lalu tulis SATU update yang agak panjang - kesimpulan hasil beberapa proses yang
+baru selesai + rencana langkah berikutnya - begitu seterusnya sampai jawaban
+final. Salin blok itu ke `AGENTS.md` dan `CLAUDE.md` di folder project (chat, PM,
+dll.), ke `~/.config/opencode/AGENTS.md`, `~/.claude/CLAUDE.md`, dan
 `~/.codex/AGENTS.md` supaya model apa pun (DeepSeek, Qwen, GLM, Claude, Codex…)
 memakai format yang sama.
 
