@@ -96,13 +96,31 @@ try {
   const j = of(w).jobs[0];
   check(j?.id === "ses_child" && j?.kind === "agent" && j?.back === true, "a sub-agent of opencode is listed while it runs", JSON.stringify(j));
   check((await items(w)).some(i => i.id === "ses_child:call_1"), "and its steps are in the chat", (await items(w)).map(i => i.id).join());
-  check(of(w).end === "working" || of(w).status === "working", "the thread reads as working, not done", JSON.stringify(of(w)));
+  check(of(w).end === "working", "the thread reads as working, not done", JSON.stringify(of(w)));
   await until(() => of(w).status === "idle", 15000);
   check(of(w).status === "idle" && !of(w).jobs.length && of(w).end === "ok" && (await last(w)).includes("The check is over"), "when it is quiet the turn ends by itself", `${of(w).end} ${await last(w)}`);
-  // What it says of itself is not work.
+  // A sub-agent still at work after a quiet while holds the turn open: it ends once it is done and quiet.
+  const wb = await fresh("opencode", cwd, { mode: "ask" });
+  await send(wb, "wakebusy");
+  await until(() => of(wb).status === "working" && of(wb).jobs?.length > 0, 6000);
+  await Bun.sleep(2600);
+  check(of(wb).status === "working" && of(wb).jobs.length > 0, "a sub-agent still at work keeps the turn going past a quiet while", JSON.stringify(of(wb)));
+  await until(() => of(wb).status === "idle", 15000);
+  check(of(wb).status === "idle" && !of(wb).jobs.length && of(wb).end === "ok" && (await last(wb)).includes("The check is over"), "and it ends when the sub-agent is done and quiet", `${of(wb).end} ${await last(wb)}`);
+  // Stopped in the middle of a turn it began by itself: it ends at once, and what it goes on saying does not begin it again.
+  const ws = await fresh("opencode", cwd, { mode: "ask" });
+  await send(ws, "wake");
+  await until(() => of(ws).status === "working" && of(ws).jobs?.length > 0, 6000);
+  await call("chat.stop", { chat: ws }); await rest(ws);
+  let awake = false;
+  for (const t = Date.now(); Date.now() - t < 1500; await Bun.sleep(50)) if (of(ws).status !== "idle") awake = true;
+  check(!awake && (await last(ws)) === "Stopped", "a turn it began by itself is stopped at once and stays stopped", `${of(ws).status} ${await last(ws)}`);
+  // What it says of itself is not work, and a step of another session is none of this one's.
   const st = await fresh("opencode", cwd);
-  await send(st, "stale"); await rest(st); await Bun.sleep(1200);
-  check(of(st).status === "idle" && !of(st).jobs.length, "what the agent says of itself does not wake it", JSON.stringify(of(st)));
+  await send(st, "stale"); await rest(st);
+  let woke = false;
+  for (const t = Date.now(); Date.now() - t < 1500; await Bun.sleep(50)) if (of(st).status !== "idle" || of(st).jobs.length) woke = true;
+  check(!woke && of(st).status === "idle" && !of(st).jobs.length, "what the agent says of itself does not wake it", JSON.stringify(of(st)));
 
   const g = await fresh("gemini", cwd, { mode: "edits", model: "shop/small" }); await tell(g, "one"); await tell(g, "plan");
   check(caps("gemini")?._meta === undefined, "the others are not told of what only opencode knows", JSON.stringify(caps("gemini")));

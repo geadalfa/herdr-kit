@@ -25,6 +25,8 @@ pub struct Mapper {
     turn: u64,
     /// It tells its task list by itself: what is in the calls is the same one.
     plans: bool,
+    /// A step of a sub-agent is being taken in: it shows as a row, but is no word of the root's and no task of its own.
+    nested: bool,
     /// The time of all that is told anew, when nothing says it better.
     pub at: Value,
     /// For whoever keeps the chat: a name of the conversation, the mode it's in now, its options, its commands.
@@ -105,14 +107,24 @@ impl Mapper {
                             None => t.job(json!({"id": id, "item": "", "kind": "agent", "title": title, "since": now(), "back": true})),
                         }
                     }
-                    Some("completed" | "failed" | "interrupted") => { t.job_end(id); }
+                    Some("completed" | "failed" | "interrupted") => {
+                        t.job_end(id);
+                        // Its steps stop with it: one still spinning would hold the turn open for good.
+                        let prefix = format!("{id}:");
+                        let spinning: Vec<String> = t.items().iter().filter(|i| i["id"].as_str().is_some_and(|s| s.starts_with(&prefix)) && i["tool"]["st"] == "run").filter_map(|i| i["id"].as_str().map(str::to_owned)).collect();
+                        for x in spinning { t.edit(&x, |i| (i["tool"]["st"], i["end"]) = ("stopped".into(), now().into())); }
+                    }
                     _ => {}
                 }
             }
             Some("update") => {
                 let u = &p["update"];
                 // OpenCode already names them for the child: the call id by its session, the title by its own.
-                if matches!(u["sessionUpdate"].as_str(), Some("tool_call" | "tool_call_update")) { self.on(t, u); }
+                if matches!(u["sessionUpdate"].as_str(), Some("tool_call" | "tool_call_update")) {
+                    let was = std::mem::replace(&mut self.nested, true);
+                    self.on(t, u);
+                    self.nested = was;
+                }
             }
             _ => {}
         }
@@ -152,8 +164,9 @@ impl Mapper {
     fn call(&mut self, t: &mut Talk, u: &Value) {
         let Some(id) = u["toolCallId"].as_str() else { return };
         let new = !self.calls.contains_key(id);
-        if new { self.words = None; }
-        t.done_with("retry");
+        // A step of a sub-agent is no end of the root's words, no end of its retry, and no task list of its own.
+        if new && !self.nested { self.words = None; }
+        if !self.nested { t.done_with("retry"); }
         let c = self.calls.entry(id.into()).or_insert_with(|| json!({}));
         for (k, v) in u.as_object().into_iter().flatten().filter(|(_, v)| !v.is_null()) {
             // An empty one means there is nothing to add.
@@ -171,7 +184,7 @@ impl Mapper {
             .or_else(|| u["title"].as_str().filter(|s| new && !s.contains([' ', '/', '.'])).map(str::to_owned));
         if let Some(n) = named { c["name"] = n.into(); }
         let look = tools::acp(c, &self.cwd);
-        if !self.plans && let Some(l) = tools::plan_acp(c["name"].as_str().unwrap_or(""), &c["rawInput"]) && c["status"] != "failed" && t.plan != l { t.plan = l; t.changed(); }
+        if !self.nested && !self.plans && let Some(l) = tools::plan_acp(c["name"].as_str().unwrap_or(""), &c["rawInput"]) && c["status"] != "failed" && t.plan != l { t.plan = l; t.changed(); }
         let over = matches!(c["status"].as_str(), Some("completed" | "failed"));
         let mut item = json!({"id": id, "kind": "tool", "tool": look});
         if over { item["end"] = t.item(id).map(|i| i["end"].clone()).filter(|e| !e.is_null()).unwrap_or_else(|| now().into()); }
@@ -582,6 +595,23 @@ mod tests {
         m.aside(&mut t, "opencode/session/child_update", &json!({"type": "update"}));
         m.aside(&mut t, "opencode/session/child_update", &json!({"type": "other"}));
         assert_eq!(t.items().len(), n);
+    }
+    #[test]
+    fn a_sub_agent_that_is_gone_leaves_no_step_spinning_and_no_word_of_the_root_cut() {
+        let (mut t, mut m) = begun();
+        // The root is in the middle of a sentence.
+        m.on(&mut t, &text("agent_message_chunk", Some("m1"), "root "));
+        let nested = |u: Value| json!({"rootSessionId": "s", "childSessionId": "ses_c", "type": "update", "update": u});
+        // A step of the child, with a task list of its own: neither its task list nor its steps cut the root's sentence.
+        m.aside(&mut t, "opencode/session/child_update", &nested(up("tool_call", json!({"toolCallId": "ses_c:call_1", "title": "todowrite", "kind": "execute", "status": "in_progress", "_meta": {"toolName": "todowrite"}, "rawInput": {"todos": [{"content": "Child task", "status": "pending"}]}}))));
+        assert_eq!((t.item("ses_c:call_1").map(|i| i["tool"]["st"].as_str()), t.plan.len()), (Some(Some("run")), 0));
+        m.on(&mut t, &text("agent_message_chunk", Some("m1"), "goes on"));
+        m.on(&mut t, &up("plan", json!({"entries": [{"content": "Root task", "status": "in_progress"}]})));
+        assert_eq!((told(&t), t.plan[0]["text"].as_str()), (is(&[("user", "x"), ("text", "root goes on"), ("tool", "Plan")]), Some("Root task")));
+        // Its end: what still spun stops with it.
+        m.aside(&mut t, "opencode/session/child_update", &json!({"rootSessionId": "s", "childSessionId": "ses_c", "type": "status", "status": "completed"}));
+        let i = t.item("ses_c:call_1").unwrap();
+        assert_eq!((i["tool"]["st"].as_str(), i["end"].is_u64(), t.jobs().len()), (Some("stopped"), true, 0));
     }
     #[test]
     fn a_word_after_the_end_is_a_turn_of_its_own() {
