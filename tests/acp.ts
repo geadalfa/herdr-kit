@@ -9,11 +9,12 @@ for (const d of [path, home, state]) mkdirSync(d, { recursive: true });
 // The checks read the engine's English texts, whatever the system speaks.
 writeFileSync(join(state, "lang"), "en");
 for (const n of ["opencode", "gemini", "dsh"]) { copyFileSync(join(import.meta.dir, "fake-acp.ts"), join(path, n)); chmodSync(join(path, n), 0o755); }
-const env = { ...process.env, HOME: home, CODEX_HOME: join(home, ".codex"), HERDR_KIT_STATE: state, PATH: `${path}:${dirname(process.execPath)}:/usr/bin:/bin` };
+const env = { ...process.env, HOME: home, CODEX_HOME: join(home, ".codex"), HERDR_KIT_STATE: state, HERDR_KIT_ACP_QUIET: "2", PATH: `${path}:${dirname(process.execPath)}:/usr/bin:/bin` };
 let bad = 0; const check = (ok: boolean, name: string, more: any = "") => { if (!ok) bad++; console.log(`${ok ? "ok  " : "FAIL"} ${name}${more === "" || ok ? "" : `: ${String(more).slice(0, 600)}`}`); };
 const until = async (f: () => unknown, ms = 8000) => { for (const t = Date.now(); Date.now() - t < ms; await Bun.sleep(20)) if (f()) return true; return false; };
 const kept = (n: string) => { const d = join(home, ".fake-acp", n); return existsSync(d) ? readdirSync(d).filter(f => f.endsWith(".json")).map(f => JSON.parse(readFileSync(join(d, f), "utf8"))) : []; };
 const starts = (n: string) => readFileSync(join(home, ".fake-acp", n, "starts.log"), "utf8").trim().split("\n").map(l => JSON.parse(l));
+const caps = (n: string) => JSON.parse(readFileSync(join(home, ".fake-acp", n, "caps.json"), "utf8"));
 
 let daemon: any, ws: WebSocket, chats: any[] = [], catalog: any = {}, n = 0; const wait = new Map<number, any>(), said = new Map<string, any[]>();
 const call = async (op: string, o = {}) => { const id = ++n, v = await new Promise<any>(r => { wait.set(id, r); ws.send(JSON.stringify({ id, op, ...o })); }); if (!v.ok) throw new Error(v.error); return v.data; };
@@ -48,6 +49,7 @@ try {
   check((await words(a))[0] === "hello" && of(a).ctx?.[1] === 200000 && of(a).title === "hello", "its words, its memory and its name for the chat are shown");
   check(starts("opencode")[0].rules?.includes('"ask"'), "it's started with rules that make it ask");
   check(catalog.opencode.models.map((m: any) => m.name).join() === "Large,Small" && catalog.opencode.models[0].efforts.join() === "off,low,high", "its models come with the first session");
+  check(caps("opencode")?._meta?.["opencode/child-session-updates"] === true, "opencode is asked for the steps of its sub-agents", JSON.stringify(caps("opencode")));
 
   await send(a, "ask"); await until(() => of(a).asks.length); const q = of(a).asks[0];
   check(q.title === "Write note.txt" && q.choices.map((c: any) => c.label).join() === "Allow,Always,Deny" && q.diff.length > 0, "it asks before it writes", JSON.stringify(q));
@@ -87,7 +89,23 @@ try {
   await tell(a, "crash"); check((await last(a)).includes("the bus burned down"), "one that falls says why", await last(a));
   await tell(a, "again"); check((await last(a)).includes('"again"'), "and comes back with the next message", await last(a));
 
+  // A sub-agent of opencode that comes back after the answer: the root is woken, its steps are there, and it ends when quiet.
+  const w = await fresh("opencode", cwd, { mode: "ask" });
+  await send(w, "wake");
+  await until(() => of(w).status === "working" && of(w).jobs?.length > 0, 6000);
+  const j = of(w).jobs[0];
+  check(j?.id === "ses_child" && j?.kind === "agent" && j?.back === true, "a sub-agent of opencode is listed while it runs", JSON.stringify(j));
+  check((await items(w)).some(i => i.id === "ses_child:call_1"), "and its steps are in the chat", (await items(w)).map(i => i.id).join());
+  check(of(w).end === "working" || of(w).status === "working", "the thread reads as working, not done", JSON.stringify(of(w)));
+  await until(() => of(w).status === "idle", 15000);
+  check(of(w).status === "idle" && !of(w).jobs.length && of(w).end === "ok" && (await last(w)).includes("The check is over"), "when it is quiet the turn ends by itself", `${of(w).end} ${await last(w)}`);
+  // What it says of itself is not work.
+  const st = await fresh("opencode", cwd);
+  await send(st, "stale"); await rest(st); await Bun.sleep(1200);
+  check(of(st).status === "idle" && !of(st).jobs.length, "what the agent says of itself does not wake it", JSON.stringify(of(st)));
+
   const g = await fresh("gemini", cwd, { mode: "edits", model: "shop/small" }); await tell(g, "one"); await tell(g, "plan");
+  check(caps("gemini")?._meta === undefined, "the others are not told of what only opencode knows", JSON.stringify(caps("gemini")));
   check(kept("gemini").find(x => x.id === of(g).session)?.mode === "autoEdit" && kept("gemini").find(x => x.id === of(g).session)?.model === "shop/small" && of(g).plan.length === 3, "one with the older lists has its mode, its model and its tasks");
   await send(g, "slow"); await until(() => of(g).status === "working"); await send(g, "wait"); check(of(g).queue.length === 1 || await until(() => of(g).queue.length === 1), "what can't join a turn waits for its end"); await call("chat.stop", { chat: g }); await rest(g); await call("chat.queue", { chat: g, of: of(g).queue[0]?.id, do: "drop" }).catch(() => {});
   const d = await fresh("dsh", cwd, { mode: "plan" }); await tell(d, "one"); check(starts("dsh").at(-1).sandbox === "read-only", "one with a sandbox starts in it");

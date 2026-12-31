@@ -4,7 +4,9 @@
 //   gemini    the older lists of models and modes, only loads a session, tells everything anew
 //   dsh       can't tell a past session, asks nothing, is put into its sandbox by the environment
 // Sessions live in ~/.fake-acp/<name>/<id>.json. Words in a message choose what it does: slow, steps, plan, ask, question, limit, login, crash, deaf,
-// recall (tells what came in front of the message); `$ command` runs it; otherwise it answers.
+// recall (tells what came in front of the message), wake (opencode: a sub-agent comes back after the answer, then the root goes on),
+// stale (opencode: only what it says of itself comes after the answer); `$ command` runs it; otherwise it answers.
+// What the engine said it can do on `initialize` is kept in ~/.fake-acp/<name>/caps.json.
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, appendFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename } from "node:path";
@@ -59,12 +61,27 @@ async function turn(p: any) {
   else if (!has("ask") && !has("question")) await say(`${me} here. Got: "${said.split("\n")[0].slice(0, 80)}"${before ? ", the earlier conversation too" : ""}${about >= 0 ? ", and where I am" : ""}.`);
   for (const w of into.get(s.id) ?? []) await say(` Heard on the way: "${w}".`);
   tell(s, "usage_update", { used: 21000 + s.said.length * 90, size: 200000 }, false);
+  // OpenCode after its answer: a sub-agent in a session of its own comes back, and the root goes on by itself.
+  if (full && !over() && has("wake")) setTimeout(() => {
+    const child = (more: any) => out({ method: "opencode/session/child_update", params: { rootSessionId: s.id, childSessionId: "ses_child", parentSessionId: s.id, depth: 1, ...more } });
+    child({ title: "Check the logs", type: "status", status: "created" });
+    child({ type: "update", update: { sessionUpdate: "tool_call", toolCallId: "ses_child:call_1", title: "Check the logs: bash", kind: "execute", status: "in_progress", rawInput: { command: "ls" } } });
+    tell(s, "agent_thought_chunk", { content: text("The logs are in.") }, false);
+    tell(s, "agent_message_chunk", { content: text("The check is over: 60 of 60.") }, false);
+    setTimeout(() => {
+      child({ type: "update", update: { sessionUpdate: "tool_call_update", toolCallId: "ses_child:call_1", status: "completed", rawOutput: { output: "60" } } });
+      tell(s, "agent_message_chunk", { content: text(" All is well.") }, false);
+      child({ title: "Check the logs", type: "status", status: "completed" });
+    }, 150);
+  }, 250);
+  // Only how it fares, not anything it does: that must not begin a turn.
+  if (full && !over() && has("stale")) setTimeout(() => tell(s, "usage_update", { used: 30000, size: 200000 }, false), 250);
   return { stopReason: over() ? "cancelled" : "end_turn" };
 }
 const begin = (cwd: string): Session => ({ id: `ses_${id().slice(0, 8)}`, cwd, at: new Date().toISOString(), said: [], model: "shop/large", effort: "low", mode: MODES[0] });
 const does: Record<string, (p: any) => any> = {
-  initialize: () => ({ protocolVersion: 1, agentInfo: { name: me, version: full ? "2.6.7" : "0.80.0" }, authMethods: [], ...(full ? { _meta: { steering: { supported: true } } } : {}),
-    agentCapabilities: { loadSession: !bare, promptCapabilities: { image: !bare }, sessionCapabilities: { ...(full ? { delete: {}, fork: {}, resume: {} } : {}), ...(bare ? { resume: {} } : {}), ...(old ? {} : { list: {} }) } } }),
+  initialize: p => { writeFileSync(`${dir}/caps.json`, JSON.stringify(p.clientCapabilities ?? null)); return ({ protocolVersion: 1, agentInfo: { name: me, version: full ? "2.6.7" : "0.80.0" }, authMethods: [], ...(full ? { _meta: { steering: { supported: true } } } : {}),
+    agentCapabilities: { loadSession: !bare, promptCapabilities: { image: !bare }, sessionCapabilities: { ...(full ? { delete: {}, fork: {}, resume: {} } : {}), ...(bare ? { resume: {} } : {}), ...(old ? {} : { list: {} }) } } }); },
   "session/new": p => { const s = begin(p.cwd); open.set(s.id, s); if (full) writeFileSync(file(s.id), JSON.stringify(s)); return { sessionId: s.id, ...shown(s) }; },
   "session/load": p => { const s = read(p.sessionId); open.set(s.id, s); for (const update of s.said) out({ method: "session/update", params: { sessionId: s.id, update } }); return shown(s); },
   "session/resume": p => { const s = read(p.sessionId); open.set(s.id, s); return shown(s); },

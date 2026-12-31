@@ -82,7 +82,40 @@ impl Mapper {
     }
     /// What an agent tells in messages of its own.
     pub fn aside(&mut self, t: &mut Talk, method: &str, p: &Value) {
-        if method == "qwen/notify/session/retry-status" { retry(t, &p["attempt"], p["maxRetries"].as_u64(), p["retryAt"].as_u64(), p["statusCode"].as_u64(), p["errorMessage"].as_str(), p["active"] == true); }
+        match method {
+            "qwen/notify/session/retry-status" => retry(t, &p["attempt"], p["maxRetries"].as_u64(), p["retryAt"].as_u64(), p["statusCode"].as_u64(), p["errorMessage"].as_str(), p["active"] == true),
+            "opencode/session/child_update" => self.child(t, p),
+            _ => {}
+        }
+    }
+    /// A sub-agent of OpenCode in a session of its own: a job while it runs, its steps as rows; its words stay out of this conversation.
+    fn child(&mut self, t: &mut Talk, p: &Value) {
+        match p["type"].as_str() {
+            Some("status") => {
+                let id = p["childSessionId"].as_str().unwrap_or("");
+                if id.is_empty() { return }
+                let title = p["title"].as_str().map(str::trim).filter(|s| !s.is_empty()).map(|s| tools::clip(s, 160));
+                match p["status"].as_str() {
+                    Some("created" | "running") => {
+                        let title = title.unwrap_or_else(|| tr!("Subagent").into());
+                        match t.jobs().iter().find(|j| j["id"] == id).cloned() {
+                            // Told twice: the same job, with the name it has now.
+                            Some(j) if j["title"].as_str() == Some(title.as_str()) => {}
+                            Some(_) => t.job_edit(id, |j| j["title"] = title.into()),
+                            None => t.job(json!({"id": id, "item": "", "kind": "agent", "title": title, "since": now(), "back": true})),
+                        }
+                    }
+                    Some("completed" | "failed" | "interrupted") => { t.job_end(id); }
+                    _ => {}
+                }
+            }
+            Some("update") => {
+                let u = &p["update"];
+                // OpenCode already names them for the child: the call id by its session, the title by its own.
+                if matches!(u["sessionUpdate"].as_str(), Some("tool_call" | "tool_call_update")) { self.on(t, u); }
+            }
+            _ => {}
+        }
     }
     fn say(&mut self, t: &mut Talk, kind: &'static str, u: &Value) {
         let Some(s) = u["content"]["text"].as_str().filter(|s| !s.is_empty()) else {
@@ -184,6 +217,18 @@ impl Mapper {
             (_, "start_turn") => Ok(json!({"accepted": true})),
             _ => { proc::unknown(row.id, method); Err(None) }
         }
+    }
+}
+
+/// An update that tells of work being done, not of how the agent fares.
+pub fn carries(u: &Value) -> bool {
+    match u["sessionUpdate"].as_str().unwrap_or("") {
+        "agent_message_chunk" | "agent_thought_chunk" => {
+            let s = u["content"]["text"].as_str().unwrap_or("");
+            u["content"]["type"] == "image" || !(s.trim().is_empty() || s.starts_with("[MODE_UPDATE]") || s.starts_with("[Retry "))
+        }
+        "tool_call" | "tool_call_update" => u["toolCallId"].is_string(),
+        _ => false,
     }
 }
 
@@ -487,6 +532,86 @@ mod tests {
         assert_eq!((t.state()["doing"]["n"].as_u64(), t.state()["doing"]["max"].as_u64(), t.state()["doing"]["why"].as_str()), (Some(1), Some(10), Some("Too many requests")));
         m.on(&mut t, &text("agent_message_chunk", None, "Два"));
         assert_eq!(told(&t).iter().map(|x| x.1.as_str()).collect::<Vec<_>>(), ["x", "Раз", "ещё", "Два"]);
+    }
+    #[test]
+    fn a_sub_agent_of_opencode_is_a_job_until_it_ends() {
+        let (mut t, mut m) = begun();
+        let child = |id: &str, status: &str, title: Option<&str>| json!({"rootSessionId": "s", "childSessionId": id, "parentSessionId": "s", "depth": 1, "title": title, "type": "status", "status": status});
+        let ids = |t: &Talk| t.jobs().iter().map(|j| (j["id"].as_str().unwrap().to_owned(), j["title"].as_str().unwrap().to_owned())).collect::<Vec<_>>();
+        m.aside(&mut t, "opencode/session/child_update", &child("ses_c1", "created", Some("Read logs")));
+        let j = t.jobs()[0].clone();
+        assert_eq!((t.jobs().len(), j["id"].as_str(), j["kind"].as_str(), j["back"].as_bool(), j["title"].as_str(), j["item"].as_str()), (1, Some("ses_c1"), Some("agent"), Some(true), Some("Read logs"), Some("")));
+        // Told again as running: one job, begun when it first was.
+        let since = j["since"].clone();
+        m.aside(&mut t, "opencode/session/child_update", &child("ses_c1", "running", Some("Read logs")));
+        assert_eq!((t.jobs().len(), t.jobs()[0]["since"].clone()), (1, since));
+        // Without a name it is called what it is.
+        m.aside(&mut t, "opencode/session/child_update", &child("ses_c2", "created", None));
+        assert_eq!(ids(&t), vec![("ses_c1".into(), "Read logs".into()), ("ses_c2".into(), "Subagent".into())]);
+        // A later name renames the same job in place.
+        m.aside(&mut t, "opencode/session/child_update", &child("ses_c1", "running", Some("Check the logs")));
+        assert_eq!(ids(&t), vec![("ses_c1".into(), "Check the logs".into()), ("ses_c2".into(), "Subagent".into())]);
+        m.aside(&mut t, "opencode/session/child_update", &child("ses_c1", "completed", Some("Check the logs")));
+        assert_eq!(ids(&t), vec![("ses_c2".into(), "Subagent".into())]);
+        m.aside(&mut t, "opencode/session/child_update", &child("ses_c2", "failed", None));
+        assert!(t.jobs().is_empty());
+        // Ended twice, or never heard of: nothing to take off.
+        m.aside(&mut t, "opencode/session/child_update", &child("ses_c2", "failed", None));
+        m.aside(&mut t, "opencode/session/child_update", &child("ses_c9", "interrupted", None));
+        assert!(t.jobs().is_empty());
+    }
+    #[test]
+    fn what_a_sub_agent_does_shows_and_what_it_says_does_not() {
+        let (mut t, mut m) = begun();
+        let nested = |u: Value| json!({"rootSessionId": "s", "childSessionId": "ses_c", "type": "update", "update": u});
+        m.aside(&mut t, "opencode/session/child_update", &nested(up("tool_call", json!({"toolCallId": "ses_c:call_1", "title": "Read logs: bash", "kind": "execute", "status": "in_progress", "rawInput": {"command": "ls"}}))));
+        assert_eq!(t.item("ses_c:call_1").map(|i| i["tool"]["st"].as_str()), Some(Some("run")));
+        m.aside(&mut t, "opencode/session/child_update", &nested(up("tool_call_update", json!({"toolCallId": "ses_c:call_1", "status": "completed", "rawOutput": "a"}))));
+        let i = t.item("ses_c:call_1").unwrap();
+        assert_eq!((i["tool"]["st"].as_str(), i["end"].is_u64()), (Some("ok"), true));
+        // Its words, thoughts, plan, memory and name are not the root's.
+        let n = t.items().len();
+        for u in [text("agent_message_chunk", Some("ses_c:m1"), "I am done"), text("agent_thought_chunk", Some("ses_c:m1"), "thinking"),
+            up("plan", json!({"entries": [{"content": "A", "status": "pending"}]})), up("usage_update", json!({"used": 10, "size": 100})),
+            up("session_info_update", json!({"title": "Child"})), up("available_commands_update", json!({"availableCommands": [{"name": "init", "description": "x"}]})),
+            up("current_mode_update", json!({"currentModeId": "plan"})), up("config_option_update", json!({"configOptions": []})),
+            up("compaction_update", json!({"status": "in_progress"})), up("notice", json!({"message": "x"}))] {
+            m.aside(&mut t, "opencode/session/child_update", &nested(u));
+        }
+        assert_eq!((t.items().len(), t.ctx, t.plan.len(), m.news.title.is_none(), m.news.commands.is_none(), m.news.mode.is_none(), m.news.options.is_none()), (n, None, 0, true, true, true, true));
+        m.aside(&mut t, "opencode/session/child_update", &json!({"type": "update"}));
+        m.aside(&mut t, "opencode/session/child_update", &json!({"type": "other"}));
+        assert_eq!(t.items().len(), n);
+    }
+    #[test]
+    fn a_word_after_the_end_is_a_turn_of_its_own() {
+        let (mut t, mut m) = begun();
+        m.on(&mut t, &text("agent_message_chunk", Some("m1"), "first"));
+        over(&mut t, &mut m, Ok(&json!({"stopReason": "end_turn"})), oc());
+        assert!(t.idle());
+        let _ = t.news();
+        let turns = t.turns();
+        // The begin comes before the first word, or that word is left out of the turn's journal.
+        t.begin();
+        m.on(&mut t, &text("agent_message_chunk", Some("m2"), "second"));
+        let alone = t.news().alone;
+        assert_eq!((t.status(), t.turns(), alone), ("working", turns + 1, true));
+        assert_eq!(t.latest().iter().filter_map(|i| i["text"].as_str()).collect::<Vec<_>>(), ["second"]);
+        assert_eq!(told(&t), is(&[("user", "x"), ("text", "first"), ("text", "second")]));
+        assert_eq!(t.items().iter().find(|i| i["text"] == "first").map(|i| i["over"].as_bool()), Some(Some(true)));
+    }
+    #[test]
+    fn what_counts_as_work_after_the_end() {
+        let msg = |s: &str| text("agent_message_chunk", None, s);
+        assert!(carries(&msg("hello")) && carries(&text("agent_thought_chunk", None, "hmm")));
+        assert!(carries(&up("tool_call", json!({"toolCallId": "c1"}))) && carries(&up("tool_call_update", json!({"toolCallId": "c1", "status": "completed"}))));
+        assert!(carries(&up("agent_message_chunk", json!({"content": {"type": "image", "data": "x"}}))));
+        for u in [msg(""), msg("  \n "), msg("[MODE_UPDATE] yolo"), msg("[Retry 1/10] {\"error\":{\"code\":429}}. Retrying in 4s..."),
+            up("tool_call", json!({"title": "bash"})), up("tool_call_update", json!({})), up("usage_update", json!({"used": 1, "size": 2})),
+            up("session_info_update", json!({"title": "x"})), up("plan", json!({"entries": []})), up("available_commands_update", json!({})),
+            up("compaction_update", json!({"status": "in_progress"})), up("notice", json!({"message": "x"})), up("subagent_update", json!({}))] {
+            assert!(!carries(&u), "{u}");
+        }
     }
     #[test]
     fn a_stopped_turn_holds_the_queue_and_a_retry_is_told() {

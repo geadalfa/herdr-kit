@@ -16,6 +16,10 @@ use mapper::{Leave, Mapper};
 use offer::{Offer, Set};
 use wire::{Refused, Said, Wire};
 
+/// OpenCode's own: the sub-agents it keeps in sessions of their own, told by `CHILD_UPDATE`.
+const CHILD_UPDATES: &str = "opencode/child-session-updates";
+const CHILD_UPDATE: &str = "opencode/session/child_update";
+
 /// What an agent keeps of a chat between its calls. Only this module looks inside.
 /// Taken after the chat's own lock or without it, never before it.
 #[derive(Default)]
@@ -51,6 +55,8 @@ struct Held {
     extra: Vec<Value>,
     /// Something came after the end of the turn, and is about to be written down.
     late: bool,
+    /// The turn the agent began by itself, and its last word: see `watch`.
+    wake: Option<(u64, Instant)>,
 }
 #[derive(Default, Clone, PartialEq)]
 struct Choice { model: Option<String>, effort: Option<String>, mode: Option<String> }
@@ -131,8 +137,11 @@ impl Known {
         }
         if let Some(id) = chat { cmd.env("HERDR_KIT_CHAT", id); }
         let w = Wire::start(row.name, cmd, on, over)?;
+        let mut caps = json!({"fs": {"readTextFile": false, "writeTextFile": false}, "terminal": false, "elicitation": {"form": {}}, "session": {"configOptions": {"boolean": {}}, "compaction": {}, "notices": {}}});
+        // Only OpenCode knows this of itself; the others are not told of fields it never asked them for.
+        if row.id == "opencode" { caps["_meta"] = json!({}); caps["_meta"][CHILD_UPDATES] = true.into(); }
         let init = w.ask("initialize", json!({"protocolVersion": 1, "clientInfo": {"name": "herdr-kit", "title": "Herdr", "version": env!("CARGO_PKG_VERSION")},
-            "clientCapabilities": {"fs": {"readTextFile": false, "writeTextFile": false}, "terminal": false, "elicitation": {"form": {}}, "session": {"configOptions": {"boolean": {}}, "compaction": {}, "notices": {}}}}), 45).await;
+            "clientCapabilities": caps}), 45).await;
         let init = match init { Ok(v) => v, Err(e) => { w.end().await; return Err(plain(row, e)) } };
         let has = init["agentInfo"]["version"].as_str().unwrap_or("");
         if known::older(has, row.from) { w.end().await; bail!(said!("{0} {1} is too old, at least {2} is needed. To update: {3}", row.name, has, row.from, row.install)) }
@@ -173,13 +182,38 @@ fn heard(row: &'static Row, known: &Arc<Known>, c: &Arc<Chat>, m: &mut Mapper, s
     match s {
         Said::Tells("session/update", p) => {
             let u = &p["update"];
-            {
+            let wake = {
                 let mut h = c.acp.lock();
                 // Of a session within this one: its work is told by the call that began it.
                 if h.session.is_some() && p["sessionId"].as_str() != h.session.as_deref() { return }
                 if let Some(a) = &mut h.anew && u["sessionUpdate"] != "available_commands_update" { return a.1.on(&mut a.0, u) }
+                if let Some(w) = h.wake.as_mut() { w.1 = Instant::now(); }
+                row.id == "opencode" && h.turn.is_none()
+            };
+            let (late, began, turns) = c.with(|t| {
+                let idle = t.idle();
+                // After its answer OpenCode goes on by itself (a sub-agent came back): what it does then is a turn of its own.
+                let began = wake && idle && mapper::carries(u);
+                if began { t.begin(); }
+                m.on(t, u);
+                (t.idle() && t.dirty(), began, t.turns())
+            });
+            if began {
+                c.acp.lock().wake = Some((turns, Instant::now()));
+                watch(row, c);
             }
-            let late = c.with(|t| { m.on(t, u); t.idle() && t.dirty() });
+            if late { afterwards(row, c); }
+            news(row, known, c, m);
+        }
+        // OpenCode: what a sub-agent of this session does, in its own session; its words stay out of this one.
+        Said::Tells(CHILD_UPDATE, p) => {
+            {
+                let mut h = c.acp.lock();
+                // Only for the session of this chat, and not while another session is being read anew.
+                if h.anew.is_some() || h.session.is_some() && p["rootSessionId"].as_str() != h.session.as_deref() { return }
+                if let Some(w) = h.wake.as_mut() { w.1 = Instant::now(); }
+            }
+            let late = c.with(|t| { m.aside(t, CHILD_UPDATE, p); t.idle() && t.dirty() });
             if late { afterwards(row, c); }
             news(row, known, c, m);
         }
@@ -199,7 +233,7 @@ fn heard(row: &'static Row, known: &Arc<Known>, c: &Arc<Chat>, m: &mut Mapper, s
         Said::Answers(n, r) => {
             // The session is known from here on: what comes next is already of it.
             if let Ok(Some(s)) = r.map(|r| r["sessionId"].as_str()) { c.acp.lock().session = Some(s.into()); }
-            let (session, stopping) = { let mut h = c.acp.lock(); if h.turn != Some(n) { return } h.turn = None; h.asked.clear(); (h.session.clone(), std::mem::take(&mut h.stopping)) };
+            let (session, stopping) = { let mut h = c.acp.lock(); if h.turn != Some(n) { return } h.turn = None; h.wake = None; h.asked.clear(); (h.session.clone(), std::mem::take(&mut h.stopping)) };
             let cut = json!({"stopReason": "cancelled"});
             c.with(|t| {
                 // However it calls it, it was the person who ended it.
@@ -220,6 +254,51 @@ fn afterwards(row: &'static Row, c: &Arc<Chat>) {
         let mut h = c.acp.lock();
         h.late = false;
         if let Some(s) = h.session.as_ref().filter(|_| i.talk.idle()) { journal::add(row.id, s, i.talk.latest().iter(), None); }
+    });
+}
+/// How long a turn the agent began by itself must be quiet before it is taken as ended.
+/// HERDR_KIT_ACP_QUIET (seconds) is for the tests only.
+fn quiet() -> Duration {
+    Duration::from_secs(std::env::var("HERDR_KIT_ACP_QUIET").ok().and_then(|s| s.parse().ok()).unwrap_or(45))
+}
+/// The agent has no answer to say a turn it began by itself is over: it ends after a quiet while with nothing left running.
+fn watch(row: &'static Row, c: &Arc<Chat>) {
+    let c = Arc::downgrade(c);
+    tokio::spawn(async move {
+        loop {
+            let wait = {
+                let Some(c) = c.upgrade() else { return };
+                let i = c.lock();
+                let mut h = c.acp.lock();
+                let Some((turn, at)) = h.wake else { return };
+                // Ended another way, or a new turn of the person took over.
+                if i.talk.turns() != turn || i.talk.idle() || h.turn.is_some() { h.wake = None; return }
+                let left = quiet().saturating_sub(at.elapsed());
+                if left.is_zero() {
+                    let t = &i.talk;
+                    let busy = !t.asks.is_empty()
+                        || t.jobs().iter().any(|j| j["back"] == true)
+                        || t.items().iter().any(|x| x["tool"]["st"] == "run")
+                        || !t.state()["doing"].is_null();
+                    if busy {
+                        // Still running: another quiet while; its end will come to here too.
+                        h.wake = Some((turn, Instant::now()));
+                        quiet()
+                    } else {
+                        h.wake = None;
+                        let session = h.session.clone();
+                        drop(h);
+                        drop(i);
+                        c.with(|t| {
+                            t.done(None);
+                            if let Some(s) = &session { journal::add(row.id, s, t.latest().iter(), Some(&t.plan)); }
+                        });
+                        return
+                    }
+                } else { left }
+            };
+            tokio::time::sleep(wait).await;
+        }
     });
 }
 /// The model it answers with.
@@ -481,6 +560,7 @@ impl Agent for Acp {
             let stopped = {
                 let mut h = c.acp.lock();
                 h.said = true;
+                h.wake = None;
                 if !h.stopping { h.turn = Some(n); }
                 std::mem::take(&mut h.stopping)
             };
@@ -506,6 +586,18 @@ impl Agent for Acp {
             for (id, theirs) in asked { if let Some(q) = c.with(|t| t.unask(&id)) { w.answer(&theirs, mapper::answer(&q, None))?; } }
             let cancel = move |w: &Wire| session.as_ref().map_or(Ok(()), |s| w.tell("session/cancel", json!({"sessionId": s})));
             cancel(&w)?;
+            // A turn it began by itself has no answer to wait for: the person ended it here.
+            let woke = { let mut h = c.acp.lock(); let w = h.wake.take(); if w.is_some() { h.stopping = false; } w.is_some() };
+            if woke {
+                let session = c.acp.lock().session.clone();
+                c.with(|t| {
+                    t.stopped = true;
+                    t.note("note", tr!("Stopped"));
+                    t.done(None);
+                    if let Some(s) = &session { journal::add(self.row.id, s, t.latest().iter(), Some(&t.plan)); }
+                });
+                return Ok(())
+            }
             let (turn, row, c) = (c.lock().talk.turns(), self.row, Arc::downgrade(c));
             tokio::spawn(async move {
                 // OpenCode misses a word that comes between two steps. One that doesn't hear is ended, if it's still the same turn.

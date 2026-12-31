@@ -186,6 +186,7 @@ OpenCode, Kimi, DeepSeek Harness, Qwen Code, Gemini, Copilot, Cursor, Grok, Goos
 - Where the person reads the answer and what skills there are, the agent learns from the `<about-this-chat>` block in the first message (`attach::aside`): ACP has no other place common to all. It is removed from what is shown and from titles.
 - A message in the middle of a turn arrives at once if the agent can do that (`_session/steering`), otherwise it waits for the end of the turn.
 - "Stop" is repeated several times: OpenCode misses it between steps. One that did not hear within five seconds is ended by the engine, the session remains.
+- OpenCode keeps its sub-agents in sessions of their own. The engine asks for their steps (`opencode/child-session-updates` in `clientCapabilities._meta`, OpenCode only): a running sub-agent is a job in the list and its tool calls are rows of the chat, while its words stay out of it. When one comes back after the answer, the root goes on by itself: what it does then is a turn of its own, the thread reads as working, and the turn ends after 45 seconds of quiet with nothing left running (tools, jobs, questions, retries). "Stop" ends that turn at once and sends a cancel on the way.
 - The process starts with the first message or when the model menu is opened, not when the chat is opened: some take seconds to start and occupy hundreds of megabytes.
 
 ## Drawings

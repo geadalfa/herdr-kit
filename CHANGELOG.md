@@ -13,6 +13,10 @@ What changes for the people who use herdr-kit. The format is [Keep a Changelog](
 - **DeepSeek-style loading icon (fork):** a thread that is still working or waiting on subagents/background jobs shows a blue animated loading ring in its sidebar row instead of the folder/agent icon.
 - **Upstream check (fork):** opening Herdr shows a toast and a badge when `KirillSachkov/herdr-kit` `main` has commits the fork lacks, with an Upstream row and a Check upstream button in Kit updates; nothing is installed automatically. `scripts/upstream-pull.ps1` fetches and merges upstream into `main`, reports conflicts and never installs or pushes without `-Push`. See [docs/upstream.md](docs/upstream.md).
 
+### Fixed
+
+- **OpenCode: a sub-agent that comes back after the answer** now shows as working, its steps are listed, and the turn ends by itself after a quiet while.
+
 ## [0.24.2] - 2026-12-28
 
 ### Fixed
