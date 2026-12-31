@@ -89,6 +89,12 @@ impl Talk {
     pub fn item(&self, id: &str) -> Option<&Value> { self.at.get(id).map(|n| &self.items[*n]) }
     /// Nothing goes on and nothing waits: the agent may rest.
     pub fn quiet(&self) -> bool { self.idle() && self.jobs.is_empty() && self.queue.is_empty() && self.asks.is_empty() }
+    /// Something still goes on: a question waits, a sub-agent or a background job is at work, a tool is at its step, a retry or a compaction holds the answer.
+    pub fn busy(&self) -> bool {
+        !self.asks.is_empty() || !self.doing.is_null()
+            || self.jobs.iter().any(|j| j["back"] == true)
+            || self.items.iter().any(|i| i["tool"]["st"] == "run")
+    }
     /// The same, whatever waits in the queue: another agent may take over.
     pub fn at_rest(&self) -> bool { self.idle() && self.jobs.is_empty() && self.asks.is_empty() }
     /// The part of a chat's state that is told to the views.
@@ -507,6 +513,30 @@ mod tests {
         // Read anew while changes were on their way: they are of the old one.
         t.load(vec![row("z")], vec![]);
         assert!(t.changes().is_empty() && t.place("a").is_none());
+    }
+    #[test]
+    fn what_still_goes_on_holds_a_turn_open() {
+        let mut t = Talk::new(0);
+        t.said("u", &json!({}));
+        assert!(!t.busy());
+        t.put(row("a"));
+        assert!(t.busy());
+        t.put(json!({"id": "a", "kind": "tool", "tool": {"title": "a", "st": "ok"}}));
+        assert!(!t.busy());
+        // A sub-agent that is still at work, and one that waits for an answer.
+        t.job(json!({"id": "j", "item": "b", "back": true}));
+        assert!(t.busy());
+        t.job_end("j");
+        t.put(row("c"));
+        t.ask(json!({"id": "q"}));
+        assert!(t.busy());
+        t.unask("q");
+        t.done_with("x");
+        t.doing(json!({"k": "retry"}));
+        assert!(t.busy());
+        t.done_with("retry");
+        t.put(json!({"id": "c", "kind": "tool", "tool": {"title": "c", "st": "ok"}}));
+        assert!(!t.busy());
     }
     #[test]
     fn a_sub_agent_keeps_its_last_steps() {

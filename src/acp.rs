@@ -16,6 +16,44 @@ use mapper::{Leave, Mapper};
 use offer::{Offer, Set};
 use wire::{Refused, Said, Wire};
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn a_turn_begins_by_itself_only_where_nothing_waits_and_it_is_work() {
+        let work = json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "go on"}});
+        let fare = json!({"sessionUpdate": "usage_update", "used": 1, "size": 2});
+        assert!(begins(true, true, &work));
+        // Another agent, or a prompt still waiting for its answer.
+        assert!(!begins(false, true, &work));
+        // A chat that isn't quiet.
+        assert!(!begins(true, false, &work));
+        // How it fares is not work.
+        assert!(!begins(true, true, &fare));
+    }
+    #[test]
+    fn a_child_told_of_as_gone_is_taken_off_the_list_but_a_new_one_is_not() {
+        let of = |status: &str| json!({"rootSessionId": "s", "childSessionId": "ses_c", "type": "status", "status": status});
+        assert!(child_ended(&of("completed")) && child_ended(&of("failed")) && child_ended(&of("interrupted")));
+        assert!(!child_ended(&of("created")) && !child_ended(&of("running")));
+        assert!(!child_ended(&json!({"type": "update"})) && !child_ended(&json!({})));
+    }
+    #[test]
+    fn just_after_a_stop_the_agent_is_not_heard() {
+        let mut h = Held::default();
+        assert!(!halted(&h));
+        h.halt = Some((Instant::now(), false));
+        assert!(halted(&h));
+        // After a quiet while it is heard again.
+        h.halt = Some((Instant::now() - quiet() - Duration::from_secs(1), false));
+        assert!(!halted(&h));
+    }
+}
+
+/// OpenCode's own: the sub-agents it keeps in sessions of their own, told by `CHILD_UPDATE`.
+const CHILD_UPDATES: &str = "opencode/child-session-updates";
+const CHILD_UPDATE: &str = "opencode/session/child_update";
+
 /// What an agent keeps of a chat between its calls. Only this module looks inside.
 /// Taken after the chat's own lock or without it, never before it.
 #[derive(Default)]
@@ -51,6 +89,10 @@ struct Held {
     extra: Vec<Value>,
     /// Something came after the end of the turn, and is about to be written down.
     late: bool,
+    /// The turn the agent began by itself, and its last word: see `watch`.
+    wake: Option<(u64, Instant)>,
+    /// A turn it began by itself was stopped, and whether it went on talking since: see `stop`.
+    halt: Option<(Instant, bool)>,
 }
 #[derive(Default, Clone, PartialEq)]
 struct Choice { model: Option<String>, effort: Option<String>, mode: Option<String> }
@@ -131,8 +173,11 @@ impl Known {
         }
         if let Some(id) = chat { cmd.env("HERDR_KIT_CHAT", id); }
         let w = Wire::start(row.name, cmd, on, over)?;
+        let mut caps = json!({"fs": {"readTextFile": false, "writeTextFile": false}, "terminal": false, "elicitation": {"form": {}}, "session": {"configOptions": {"boolean": {}}, "compaction": {}, "notices": {}}});
+        // Only OpenCode knows this of itself; the others are not told of fields it never asked them for.
+        if row.id == "opencode" { caps["_meta"] = json!({}); caps["_meta"][CHILD_UPDATES] = true.into(); }
         let init = w.ask("initialize", json!({"protocolVersion": 1, "clientInfo": {"name": "herdr-kit", "title": "Herdr", "version": env!("CARGO_PKG_VERSION")},
-            "clientCapabilities": {"fs": {"readTextFile": false, "writeTextFile": false}, "terminal": false, "elicitation": {"form": {}}, "session": {"configOptions": {"boolean": {}}, "compaction": {}, "notices": {}}}}), 45).await;
+            "clientCapabilities": caps}), 45).await;
         let init = match init { Ok(v) => v, Err(e) => { w.end().await; return Err(plain(row, e)) } };
         let has = init["agentInfo"]["version"].as_str().unwrap_or("");
         if known::older(has, row.from) { w.end().await; bail!(said!("{0} {1} is too old, at least {2} is needed. To update: {3}", row.name, has, row.from, row.install)) }
@@ -173,13 +218,55 @@ fn heard(row: &'static Row, known: &Arc<Known>, c: &Arc<Chat>, m: &mut Mapper, s
     match s {
         Said::Tells("session/update", p) => {
             let u = &p["update"];
-            {
+            let (open, pending, session) = {
                 let mut h = c.acp.lock();
                 // Of a session within this one: its work is told by the call that began it.
                 if h.session.is_some() && p["sessionId"].as_str() != h.session.as_deref() { return }
                 if let Some(a) = &mut h.anew && u["sessionUpdate"] != "available_commands_update" { return a.1.on(&mut a.0, u) }
+                // Stopped a moment ago: what it goes on saying it said before it heard. Not shown, and no turn begins at once.
+                if halted(&h) {
+                    if mapper::carries(u) && let Some(x) = h.halt.as_mut() { x.1 = true; }
+                    return
+                }
+                h.halt = None;
+                if let Some(w) = h.wake.as_mut() { w.1 = Instant::now(); }
+                (row.id == "opencode" && h.turn.is_none(), h.late, h.session.clone())
+            };
+            let (late, began, turns) = c.with(|t| {
+                // After its answer OpenCode goes on by itself (a sub-agent came back): what it does then is a turn of its own.
+                let began = begins(open, t.idle(), u);
+                // What came after the end of the old turn, before this one began, is its own: the tail moves with `begin`.
+                if began && pending && let Some(s) = &session { journal::add(row.id, s, t.latest().iter(), Some(&t.plan)); }
+                if began { t.begin(); }
+                m.on(t, u);
+                (t.idle() && t.dirty(), began, t.turns())
+            });
+            if began {
+                c.acp.lock().wake = Some((turns, Instant::now()));
+                watch(row, c);
             }
-            let late = c.with(|t| { m.on(t, u); t.idle() && t.dirty() });
+            if late { afterwards(row, c); }
+            news(row, known, c, m);
+        }
+        // OpenCode: what a sub-agent of this session does, in its own session; its words stay out of this one.
+        Said::Tells(CHILD_UPDATE, p) => {
+            let take = {
+                let mut h = c.acp.lock();
+                // Only for the session of this chat, and not while another session is being read anew.
+                if h.anew.is_some() || h.session.is_some() && p["rootSessionId"].as_str() != h.session.as_deref() { return }
+                // Stopped a moment ago: its steps are what it did not hear of. Its end is still taken, so its job doesn't stay on the list.
+                if halted(&h) {
+                    if let Some(x) = h.halt.as_mut() { x.1 = true; }
+                    child_ended(p)
+                } else {
+                    h.halt = None;
+                    if let Some(w) = h.wake.as_mut() { w.1 = Instant::now(); }
+                    true
+                }
+            };
+            // A child told of as gone right after a stop is only taken off the list: nothing of it is a step of a new turn.
+            if !take { return }
+            let late = c.with(|t| { m.aside(t, CHILD_UPDATE, p); t.idle() && t.dirty() });
             if late { afterwards(row, c); }
             news(row, known, c, m);
         }
@@ -199,7 +286,7 @@ fn heard(row: &'static Row, known: &Arc<Known>, c: &Arc<Chat>, m: &mut Mapper, s
         Said::Answers(n, r) => {
             // The session is known from here on: what comes next is already of it.
             if let Ok(Some(s)) = r.map(|r| r["sessionId"].as_str()) { c.acp.lock().session = Some(s.into()); }
-            let (session, stopping) = { let mut h = c.acp.lock(); if h.turn != Some(n) { return } h.turn = None; h.asked.clear(); (h.session.clone(), std::mem::take(&mut h.stopping)) };
+            let (session, stopping) = { let mut h = c.acp.lock(); if h.turn != Some(n) { return } h.turn = None; h.wake = None; h.asked.clear(); (h.session.clone(), std::mem::take(&mut h.stopping)) };
             let cut = json!({"stopReason": "cancelled"});
             c.with(|t| {
                 // However it calls it, it was the person who ended it.
@@ -220,6 +307,71 @@ fn afterwards(row: &'static Row, c: &Arc<Chat>) {
         let mut h = c.acp.lock();
         h.late = false;
         if let Some(s) = h.session.as_ref().filter(|_| i.talk.idle()) { journal::add(row.id, s, i.talk.latest().iter(), None); }
+    });
+}
+/// How long a turn the agent began by itself must be quiet before it is taken as ended.
+/// HERDR_KIT_ACP_QUIET (seconds) is for the tests only.
+fn quiet() -> Duration {
+    Duration::from_secs(std::env::var("HERDR_KIT_ACP_QUIET").ok().and_then(|s| s.parse::<u64>().ok()).unwrap_or(45).max(1))
+}
+/// Just stopped: what it says now was said before it heard.
+fn halted(h: &Held) -> bool { h.halt.as_ref().is_some_and(|(at, _)| at.elapsed() < quiet()) }
+/// Whether what came on `session/update` begins a turn of its own: OpenCode with no prompt waiting (`open`), a quiet chat, work being done.
+fn begins(open: bool, idle: bool, u: &Value) -> bool { open && idle && mapper::carries(u) }
+/// Whether a child update tells that the sub-agent is gone: its job leaves the list, even just after a stop.
+fn child_ended(p: &Value) -> bool { p["type"] == "status" && matches!(p["status"].as_str(), Some("completed" | "failed" | "interrupted")) }
+/// How many quiet whiles in a row something still running may hold a turn open: a sub-agent whose end never came must not hold it for good.
+const HELD_MAX: u32 = 8;
+/// The agent has no answer to say a turn it began by itself is over: it ends after a quiet while with nothing left running.
+fn watch(row: &'static Row, c: &Arc<Chat>) {
+    let c = Arc::downgrade(c);
+    tokio::spawn(async move {
+        let (mut last, mut held): (Option<Instant>, u32) = (None, 0);
+        'watch: loop {
+            let wait = {
+                let Some(c) = c.upgrade() else { return };
+                let i = c.lock();
+                let mut h = c.acp.lock();
+                let Some((turn, at)) = h.wake else { return };
+                // Ended another way, or a new turn of the person took over.
+                if i.talk.turns() != turn || i.talk.idle() || h.turn.is_some() { h.wake = None; return }
+                if last != Some(at) { (last, held) = (Some(at), 0); }
+                let left = quiet().saturating_sub(at.elapsed());
+                if left.is_zero() {
+                    let busy = i.talk.busy();
+                    if busy && held < HELD_MAX {
+                        // Still running: another quiet while; its end will come to here too.
+                        held += 1;
+                        let again = Instant::now();
+                        (last, h.wake) = (Some(again), Some((turn, again)));
+                        quiet()
+                    } else {
+                        let forced = busy;
+                        let session = h.session.clone();
+                        drop(h);
+                        drop(i);
+                        // Said anew under the chat's own lock: an update that came meanwhile is not lost to this end.
+                        let ended = c.with(|t| {
+                            let mut h = c.acp.lock();
+                            if h.wake != Some((turn, at)) { return false }
+                            h.wake = None;
+                            drop(h);
+                            if forced {
+                                // A sub-agent whose end never came holds nothing open for good.
+                                let stale: Vec<String> = t.jobs().iter().filter(|j| j["item"] == "").filter_map(|j| j["id"].as_str().map(str::to_owned)).collect();
+                                for id in stale { t.job_end(&id); }
+                            }
+                            t.done(None);
+                            if let Some(s) = &session { journal::add(row.id, s, t.latest().iter(), Some(&t.plan)); }
+                            true
+                        });
+                        if ended { return }
+                        continue 'watch
+                    }
+                } else { left }
+            };
+            tokio::time::sleep(wait).await;
+        }
     });
 }
 /// The model it answers with.
@@ -481,6 +633,7 @@ impl Agent for Acp {
             let stopped = {
                 let mut h = c.acp.lock();
                 h.said = true;
+                (h.wake, h.halt) = (None, None);
                 if !h.stopping { h.turn = Some(n); }
                 std::mem::take(&mut h.stopping)
             };
@@ -506,6 +659,50 @@ impl Agent for Acp {
             for (id, theirs) in asked { if let Some(q) = c.with(|t| t.unask(&id)) { w.answer(&theirs, mapper::answer(&q, None))?; } }
             let cancel = move |w: &Wire| session.as_ref().map_or(Ok(()), |s| w.tell("session/cancel", json!({"sessionId": s})));
             cancel(&w)?;
+            // A turn it began by itself has no answer to wait for: the person ended it here.
+            // It is not heard for a quiet while after: what it goes on saying it said before it heard.
+            let woke = {
+                let mut h = c.acp.lock();
+                let was = h.wake.take().is_some() || halted(&h);
+                if was { h.stopping = false; h.halt = Some((Instant::now(), false)); }
+                was
+            };
+            if woke {
+                let session = c.acp.lock().session.clone();
+                c.with(|t| {
+                    if !t.idle() {
+                        t.stopped = true;
+                        t.note("note", tr!("Stopped"));
+                        t.done(None);
+                        // A sub-agent's end may never come once its turn is stopped: its job leaves with the turn, as in `watch`.
+                        let stale: Vec<String> = t.jobs().iter().filter(|j| j["item"] == "").filter_map(|j| j["id"].as_str().map(str::to_owned)).collect();
+                        for id in stale { t.job_end(&id); }
+                        if let Some(s) = &session { journal::add(self.row.id, s, t.latest().iter(), Some(&t.plan)); }
+                    }
+                });
+                let (turn, row, c) = (c.lock().talk.turns(), self.row, Arc::downgrade(c));
+                tokio::spawn(async move {
+                    // OpenCode misses a word that comes between two steps. One that goes on after the stop is ended as one that is deaf.
+                    for wait in [600, 900, 1500, 2000] {
+                        tokio::time::sleep(Duration::from_millis(wait)).await;
+                        let Some(c) = c.upgrade() else { return };
+                        let went = { let mut h = c.acp.lock(); match h.halt.as_mut() { Some(x) => std::mem::replace(&mut x.1, false), None => return } };
+                        let quiet_turn = { let i = c.lock(); i.talk.turns() != turn || i.talk.idle() };
+                        if !went && quiet_turn { return }
+                        let _ = cancel(&w);
+                    }
+                    let Some(c) = c.upgrade() else { return };
+                    let _over = c.acp.ending.lock().await;
+                    let was = c.acp.take();
+                    if let Some(w) = &was.wire { w.end().await; }
+                    c.with(|t| {
+                        t.gone();
+                        if !t.idle() { t.stopped = true; t.note("note", tr!("Stopped")); t.done(None) }
+                        if let Some(s) = &was.session { journal::add(row.id, s, t.latest().iter(), Some(&t.plan)); }
+                    });
+                });
+                return Ok(())
+            }
             let (turn, row, c) = (c.lock().talk.turns(), self.row, Arc::downgrade(c));
             tokio::spawn(async move {
                 // OpenCode misses a word that comes between two steps. One that doesn't hear is ended, if it's still the same turn.
