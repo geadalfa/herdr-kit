@@ -10,7 +10,7 @@ What changes for the people who use herdr-kit. The format is [Keep a Changelog](
 
 - **Gemi CEO Workspace (fork):** one thread led by a PM agent with `techlead`, `swe`, `qa`, `reviewer` and `scout` as OpenCode subagents inside it, a two-entry role picker (`Umum`, `PM`), a thread-only sidebar, shorter model names in the picker, and a progress-chat rule for every model. See [extras/gemi-ceo/README.md](extras/gemi-ceo/README.md).
 - **Active + History sidebar (fork):** closed threads are listed under a collapsed `History` category beside `Active`; History is built lazily from chat metadata in pages of 20 only when unfolded, so closed threads take no RAM or agent processes until opened.
-- **DeepSeek-style loading icon (fork):** a thread that is still working shows a blue animated loading ring in its sidebar row instead of the folder/agent icon.
+- **DeepSeek-style loading icon (fork):** a thread that is still working or waiting on subagents/background jobs shows a blue animated loading ring in its sidebar row instead of the folder/agent icon.
 
 ## [0.24.2] - 2026-12-28
 

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { feedMenu, transfers, captionMode, heir, step, busy, buildProjects, buildHistoryThreads, checkouts, buildThreads, limitsOf, nextReset, matches, folderRows, guestsOf, near, sessionOf, neat, only, sections, turned, lively, loudest, nextUp, saying, tally, UNREAD } from "../herdr/mods/kit/model.js";
+import { feedMenu, transfers, captionMode, heir, step, busy, ongoing, buildProjects, buildHistoryThreads, checkouts, buildThreads, limitsOf, nextReset, matches, folderRows, guestsOf, near, sessionOf, neat, only, sections, turned, lively, loudest, nextUp, saying, tally, UNREAD } from "../herdr/mods/kit/model.js";
 const id = (n: number) => `0000000${n}-0000-4000-8000-000000000000`;
 const now = new Date(2026, 11, 23, 15, 0).getTime(), min = 60_000;
 const claude = { key: "claude", name: "Claude Code", agent: true }, zsh = { key: "shell", name: "zsh", shell: true };
@@ -158,6 +158,9 @@ test("a chat without a session on disk is one thread, and an empty one is there 
   expect(one({ ...copy, updated: now, status: "working" })).toEqual([["chat:c1", "chat:c1", "c1", false, false]]);
   // An old thread that was only opened is no copy.
   expect([one(chat(1, { updated: 0 }))[0][3], one(chat(1, { updated: 0, open: 0 })), one(chat(1, { open: 0 })), one(chat(1, { open: 0 }), { every: true }).length]).toEqual([false, [], [], 1]);
+});
+test("a thread still working or waiting on subagents is ongoing and gets the loading icon", () => {
+  expect(["working", "waiting", "blocked", "failed", "done", "idle"].map(ongoing)).toEqual([true, true, false, false, false, false]);
 });
 test("history lists closed chats newest first, flat and without pinned duplicates", () => {
   const sessions = [1, 2, 3, 4, 5].map(n => session(n));

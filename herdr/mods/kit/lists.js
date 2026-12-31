@@ -7,7 +7,7 @@ import { Folders } from "./folders.js";
 import { cap, holding, tip } from "./keys.js";
 import { known } from "./known.js";
 import { T } from "./lang.js";
-import { ago, appName, badges, base, checkouts, closable, lively, loudest, saying, sections, tally, unfolded, usedOf, whereOf } from "./model.js";
+import { ago, appName, badges, base, checkouts, closable, lively, loudest, ongoing, saying, sections, tally, unfolded, usedOf, whereOf } from "./model.js";
 import { measured, pointer, zoom } from "./size.js";
 import * as store from "./store.js";
 import { Motion } from "./motion.js";
@@ -155,11 +155,12 @@ export class Sidebar {
   }
   /** `nested`: under its project, in one line or two. `fold`: of its children, { open, n, flip }; `of`: the thread it's a child of. */
   thread(t, r, now, nested, { fold, of } = {}) {
-    const { z, y, look: L } = this, state = fold && !fold.open ? loudest(r) : r.status, quiet = state === "idle", loading = state === "working", hot = this.hovered === r.id, row = of || quiet && L.calm === "line" ? "line" : nested ? L.nest : L.row, dent = (nested && L.mark !== "none" ? z(23) : 0) + (of ? z(row === "line" && L.row === "card" && !nested ? 18 : 23) : 0), urgent = ["blocked", "failed", "done"].includes(state);
+    const { z, y, look: L } = this, state = fold && !fold.open ? loudest(r) : r.status, quiet = state === "idle", loading = ongoing(state), hot = this.hovered === r.id, row = of || quiet && L.calm === "line" ? "line" : nested ? L.nest : L.row, dent = (nested && L.mark !== "none" ? z(23) : 0) + (of ? z(row === "line" && L.row === "card" && !nested ? 18 : 23) : 0), urgent = ["blocked", "failed", "done"].includes(state);
     const where = r.elsewhere ? appName(r.elsewhere) : null, small = z(12), dim = s => div().flex_none().text_size(small).text_color(t.dim).child(s);
-    // A chat that is still going shows the DeepSeek-style loader in the icon place, instead of the folder/agent icon.
+    // A chat that is still going (its agent works, or its subagents/background jobs keep working) shows the DeepSeek-style loader in the icon place.
+    const loadingLabel = T(state === "waiting" ? "At work in the background" : "Working");
     const lead = loading
-      ? h_flex().size(z(16)).flex_none().items_center().justify_center().accessibility_label(T("Working")).tooltip(T("Working")).child(deepseekSpinner(z(15)))
+      ? h_flex().size(z(16)).flex_none().items_center().justify_center().accessibility_label(loadingLabel).tooltip(loadingLabel).child(deepseekSpinner(z(15)))
       : L.icon === "none" ? null : ["project", "letters"].includes(L.icon) && !nested && !of ? folder(t, r.project, z(14), L.icon === "letters", this.badges.get(r.project)) : programIcon(t, r, z(14));
     const title = div().min_w(0).truncate().text_color(quiet && !r.active && (nested || of || L.calm === "line") ? t.muted : t.foreground).when(urgent, el => el.font_medium()).child(r.title);
     // Under the pointer the buttons take the place of the time; the mark stays.

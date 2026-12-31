@@ -329,6 +329,8 @@ export function feedMenu(rows, chat, { message, code, selection, through } = {})
   if (message) copies.push([T("Copy message"), message]);
   return { thread, copies, ...(through && !thread.elsewhere ? { through } : {}) };
 }
+/** Whether a thread is still unfinished: the agent works, or a subagent/background job it began keeps working. */
+export const ongoing = status => status === "working" || status === "waiting";
 /** Whether our agent is in the middle of something: to go on elsewhere it has to be stopped first. */
 export const busy = r => ["working", "blocked"].includes(r.status) && !r.elsewhere;
 /** A terminal has its own live agent. Read its saved session only for a fresh start. */
