@@ -32,6 +32,13 @@ mod tests {
         assert!(!begins(true, true, &fare));
     }
     #[test]
+    fn a_child_told_of_as_gone_is_taken_off_the_list_but_a_new_one_is_not() {
+        let of = |status: &str| json!({"rootSessionId": "s", "childSessionId": "ses_c", "type": "status", "status": status});
+        assert!(child_ended(&of("completed")) && child_ended(&of("failed")) && child_ended(&of("interrupted")));
+        assert!(!child_ended(&of("created")) && !child_ended(&of("running")));
+        assert!(!child_ended(&json!({"type": "update"})) && !child_ended(&json!({})));
+    }
+    #[test]
     fn just_after_a_stop_the_agent_is_not_heard() {
         let mut h = Held::default();
         assert!(!halted(&h));
@@ -243,18 +250,22 @@ fn heard(row: &'static Row, known: &Arc<Known>, c: &Arc<Chat>, m: &mut Mapper, s
         }
         // OpenCode: what a sub-agent of this session does, in its own session; its words stay out of this one.
         Said::Tells(CHILD_UPDATE, p) => {
-            {
+            let take = {
                 let mut h = c.acp.lock();
                 // Only for the session of this chat, and not while another session is being read anew.
                 if h.anew.is_some() || h.session.is_some() && p["rootSessionId"].as_str() != h.session.as_deref() { return }
-                // Stopped a moment ago: its steps are what it did not hear of.
+                // Stopped a moment ago: its steps are what it did not hear of. Its end is still taken, so its job doesn't stay on the list.
                 if halted(&h) {
                     if let Some(x) = h.halt.as_mut() { x.1 = true; }
-                    return
+                    child_ended(p)
+                } else {
+                    h.halt = None;
+                    if let Some(w) = h.wake.as_mut() { w.1 = Instant::now(); }
+                    true
                 }
-                h.halt = None;
-                if let Some(w) = h.wake.as_mut() { w.1 = Instant::now(); }
-            }
+            };
+            // A child told of as gone right after a stop is only taken off the list: nothing of it is a step of a new turn.
+            if !take { return }
             let late = c.with(|t| { m.aside(t, CHILD_UPDATE, p); t.idle() && t.dirty() });
             if late { afterwards(row, c); }
             news(row, known, c, m);
@@ -307,6 +318,8 @@ fn quiet() -> Duration {
 fn halted(h: &Held) -> bool { h.halt.as_ref().is_some_and(|(at, _)| at.elapsed() < quiet()) }
 /// Whether what came on `session/update` begins a turn of its own: OpenCode with no prompt waiting (`open`), a quiet chat, work being done.
 fn begins(open: bool, idle: bool, u: &Value) -> bool { open && idle && mapper::carries(u) }
+/// Whether a child update tells that the sub-agent is gone: its job leaves the list, even just after a stop.
+fn child_ended(p: &Value) -> bool { p["type"] == "status" && matches!(p["status"].as_str(), Some("completed" | "failed" | "interrupted")) }
 /// How many quiet whiles in a row something still running may hold a turn open: a sub-agent whose end never came must not hold it for good.
 const HELD_MAX: u32 = 8;
 /// The agent has no answer to say a turn it began by itself is over: it ends after a quiet while with nothing left running.
@@ -661,8 +674,11 @@ impl Agent for Acp {
                         t.stopped = true;
                         t.note("note", tr!("Stopped"));
                         t.done(None);
+                        // A sub-agent's end may never come once its turn is stopped: its job leaves with the turn, as in `watch`.
+                        let stale: Vec<String> = t.jobs().iter().filter(|j| j["item"] == "").filter_map(|j| j["id"].as_str().map(str::to_owned)).collect();
+                        for id in stale { t.job_end(&id); }
+                        if let Some(s) = &session { journal::add(self.row.id, s, t.latest().iter(), Some(&t.plan)); }
                     }
-                    if let Some(s) = &session { journal::add(self.row.id, s, t.latest().iter(), Some(&t.plan)); }
                 });
                 let (turn, row, c) = (c.lock().talk.turns(), self.row, Arc::downgrade(c));
                 tokio::spawn(async move {

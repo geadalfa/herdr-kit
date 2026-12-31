@@ -597,6 +597,19 @@ mod tests {
         assert_eq!(t.items().len(), n);
     }
     #[test]
+    fn a_stopped_turn_lets_its_sub_agents_go() {
+        let (mut t, mut m) = begun();
+        let child = |status: &str| json!({"rootSessionId": "s", "childSessionId": "ses_c", "parentSessionId": "s", "depth": 1, "title": "Read logs", "type": "status", "status": status});
+        m.aside(&mut t, "opencode/session/child_update", &child("created"));
+        m.aside(&mut t, "opencode/session/child_update", &json!({"rootSessionId": "s", "childSessionId": "ses_c", "type": "update", "update": up("tool_call", json!({"toolCallId": "ses_c:call_1", "title": "Read logs: bash", "kind": "execute", "status": "in_progress", "rawInput": {"command": "ls"}}))}));
+        // Stopped by the person: the job stays for the while, its step doesn't spin.
+        t.stopped = true; t.done(None);
+        assert_eq!((t.jobs().len(), t.item("ses_c:call_1").unwrap()["tool"]["st"].as_str()), (1, Some("stopped")));
+        // Its end comes anyway: the job leaves the list.
+        m.aside(&mut t, "opencode/session/child_update", &child("completed"));
+        assert!(t.jobs().is_empty());
+    }
+    #[test]
     fn a_sub_agent_that_is_gone_leaves_no_step_spinning_and_no_word_of_the_root_cut() {
         let (mut t, mut m) = begun();
         // The root is in the middle of a sentence.

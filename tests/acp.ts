@@ -113,8 +113,8 @@ try {
   await until(() => of(ws).status === "working" && of(ws).jobs?.length > 0, 6000);
   await call("chat.stop", { chat: ws }); await rest(ws);
   let awake = false;
-  for (const t = Date.now(); Date.now() - t < 1500; await Bun.sleep(50)) if (of(ws).status !== "idle") awake = true;
-  check(!awake && (await last(ws)) === "Stopped", "a turn it began by itself is stopped at once and stays stopped", `${of(ws).status} ${await last(ws)}`);
+  for (const t = Date.now(); Date.now() - t < 1500; await Bun.sleep(50)) if (of(ws).status !== "idle" || of(ws).jobs.length) awake = true;
+  check(!awake && !of(ws).jobs.length && (await last(ws)) === "Stopped", "a turn it began by itself is stopped at once and stays stopped, its sub-agents' jobs with it", `${of(ws).status} ${JSON.stringify(of(ws).jobs)} ${await last(ws)}`);
   // What it says of itself is not work, and a step of another session is none of this one's.
   const st = await fresh("opencode", cwd);
   await send(st, "stale"); await rest(st);

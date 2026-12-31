@@ -74,7 +74,7 @@ async function turn(p: any) {
       child({ type: "update", update: { sessionUpdate: "tool_call_update", toolCallId: "ses_child:call_1", status: "completed", rawOutput: { output: "60" } } });
       tell(s, "agent_message_chunk", { content: text(" All is well.") }, false);
       child({ title: "Check the logs", type: "status", status: "completed" });
-    }, has("wakebusy") ? 3500 : 150);
+    }, has("wakebusy") ? 4500 : 150);
   }, 250);
   // Only how it fares, not anything it does: that must not begin a turn. A step of another session is not of this one either.
   if (full && !over() && has("stale")) setTimeout(() => {
