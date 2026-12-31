@@ -1,8 +1,28 @@
 {
   "place": "none",
-  "link_handlers": [{ "kind": "file", "pattern": "." }, { "kind": "url", "pattern": "." }],
-  "overlay": { "width": 560, "height": 440 },
+  "link_handlers": [
+    {
+      "kind": "file",
+      "pattern": "."
+    },
+    {
+      "kind": "url",
+      "pattern": "."
+    }
+  ],
+  "overlay": {
+    "width": 560,
+    "height": 440
+  },
   "palette": [
-    { "title": "Find a thread or project", "command": "mod.open", "args": { "name": "kit" }, "group": "Threads", "words": "search тред проект найти поиск" }
+    {
+      "title": "Find a thread or project",
+      "command": "mod.open",
+      "args": {
+        "name": "kit"
+      },
+      "group": "Threads",
+      "words": "search тред проект найти поиск"
+    }
   ]
 }

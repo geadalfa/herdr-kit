@@ -24,7 +24,8 @@ export const choose = path => { if (path !== chosen()) setShared(CHOSEN, path); 
 const saved = () => { const l = shared(LOOKED); return !l || l.v === 2 ? l : { ...l, group: "none", calm: "same" }; };
 /** How the sidebar looks: model.js has what there is to choose from. */
 export const look = () => {
-  const l = { ...LOOK, ...saved() };
+  // CEO workspace: the sidebar is only the recent tasks (threads); no project or role lists.
+  const l = { ...LOOK, ...saved(), list: "threads" };
   // With no list of threads beside them, they have to be under their projects.
   return l.list === "projects" && l.under === "none" ? { ...l, under: "threads" } : l;
 };

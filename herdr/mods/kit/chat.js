@@ -32,6 +32,7 @@ import { Rail } from "./rail.js";
 import { again, born, sweep, tell } from "./seats.js";
 import { Picker } from "./picker.js";
 import { FADE, GLIDE, MOVE, Motion, pill } from "./motion.js";
+import { ROLES, roleOfPath } from "./roles.js";
 import { changes, drop, output, Turn } from "./turn.js";
 import { icon, iconButton, line, linked, mark, pictures, relinked, shown, programIcon, spinner } from "./ui.js";
 import { folderOf, startOf, there, where } from "./where.js";
@@ -956,8 +957,9 @@ export class Chat {
 
   /** What this chat runs with: chosen here, else the agent's own settings. */
   chosen(p) {
+    const role = Boolean(roleOfPath(p.id === "new" ? store.draft().project : p.cwd));
     const s = p.id === "new" ? store.taste(p.agent) : p.state?.to ? { mode: p.state.mode, ...p.state.to } : p.state ?? {};
-    return { model: s.model ?? undefined, effort: s.effort ?? undefined, speed: s.speed ?? undefined, mode: s.mode ?? undefined };
+    return { model: s.model ?? undefined, effort: s.effort ?? undefined, speed: s.speed ?? undefined, mode: role ? undefined : s.mode ?? undefined };
   }
   choose(cx, p, set) {
     if (set.model) this.picker.offer(cx, p.id === "new" ? p.agent : upNext(p.state) ?? p.agent, set.model);
@@ -1061,7 +1063,7 @@ export class Chat {
     const next = this.next && this.pages.get(this.next);
     if (next?.ready) root.child(this.feed(t, next)).child(v_flex().id("kit-behind").absolute().left(0).right(0).bottom(0).opacity(0).child(this.dock(t, next)));
     if (!p) return root.child(h_flex().size_full().items_center().justify_center().text_color(t.dim).child(this.failed ?? this.engine.error ?? (this.engine.ws ? "" : T("Connecting…"))));
-    return p.id === "new" ? root.child(this.motion.box("fresh", this.fresh.render(t, this.wide, { write: this.write(t, p), right: this.pickMode(t, p), said: this.failed ? this.trouble(t) : p.busy && store.draft().tree === "new" ? div().text_size(12.5).text_color(t.dim).child(T("Creating a worktree…")) : null }), x => this.motion.shifted(x.flex_1().min_h(0).w_full()))) : root.child(this.feed(t, p)).child(this.dock(t, p)).children(this.motion.presence("large", Boolean(this.big), () => this.large(t), { rise: 0, how: FADE, place: x => x.absolute().inset_0() }));
+    return p.id === "new" ? root.child(this.motion.box("fresh", this.fresh.render(t, this.wide, { write: this.write(t, p), right: roleOfPath(store.draft().project) ? div() : this.pickMode(t, p), said: this.failed ? this.trouble(t) : p.busy && store.draft().tree === "new" ? div().text_size(12.5).text_color(t.dim).child(T("Creating a worktree…")) : null }), x => this.motion.shifted(x.flex_1().min_h(0).w_full()))) : root.child(this.feed(t, p)).child(this.dock(t, p)).children(this.motion.presence("large", Boolean(this.big), () => this.large(t), { rise: 0, how: FADE, place: x => x.absolute().inset_0() }));
   }
   /** One picture over the whole chat. */
   large(t) {
@@ -1122,6 +1124,12 @@ export class Chat {
   pickMode(t, p) {
     const agent = p.id === "new" ? p.agent : upNext(p.state) ?? p.agent, set = this.chosen(p).mode, modes = modesOf(agent), mode = modes.find(m => m.id === (set ?? this.catalog[agent]?.now?.mode)), name = mode?.name ?? (set && set !== "plan" ? T("Choose the access") : T("As configured"));
     return this.menus.menu(t, "mode", [icon("shield", 13), ...(this.wide < 400 ? [] : [name])], { about: mode ? T`Access: ${name}` : set && set !== "plan" ? T`${nameOf(agent)} has no such access` : T("Access: as configured in the agent"), width: 300, anchor: p.id === "new" ? "top_right" : "bottom_right", items: () => modes.map(m => this.menus.item(t, `kit-mode-${m.id}`, m === mode, m.name, m.about, cx => this.choose(cx, p, { mode: m.id }))) });
+  }
+  /** A role thread runs as one OpenCode agent; picking another role opens a new thread for it. */
+  pickRole(t, p) {
+    const role = roleOfPath(p.cwd), id = `role-${p.id}`;
+    const label = [icon("agent", 13), ...(this.wide < 400 ? [] : [role.name]), down(t)];
+    return this.menus.menu(t, id, label, { about: T`Role: ${role.note}`, width: 280, anchor: "bottom_right", items: () => ROLES.map(r => this.menus.item(t, `kit-${id}-${r.id}`, r.id === role.id, r.name, r.note, () => store.openNew({ project: r.path, tree: null }))) });
   }
 
   // The field, with everything the message goes with
@@ -1252,7 +1260,7 @@ export class Chat {
   // Under the conversation: questions of the agent, the field, where it all happens
 
   dock(t, p) {
-    const waits = p.waits, x = waits[0], row = this.sessions.find(s => s.session && s.session === p.state?.session), away = row?.live && !p.state?.live && p.state?.status === "idle" ? row.live.app : null;
+    const waits = p.waits, x = waits[0], row = this.sessions.find(s => s.session && s.session === p.state?.session), away = row?.live && !p.state?.live && p.state?.status === "idle" ? row.live.app : null, role = roleOfPath(p.cwd);
     return measured(this.column(v_flex().flex_none().pb(4).gap(8).children([
       this.motion.slot(`ask-${p.id}`, x && { ...x, asked: p.asked && { ...p.asked }, more: waits.length - 1 }, x => this.card(t, p, `${x.of?.id} ${x.ask.id} ${x.asked?.n}`, [x.of && this.whose(t, x), ...(x.asked ? this.question(t, p, x) : this.permission(t, p, x))]), 8),
       this.motion.slot(`failed-${p.id}`, this.failed && { said: this.failed, why: this.bad.why }, x => h_flex().px(8).child(this.trouble(t, x)), 8),
@@ -1262,9 +1270,9 @@ export class Chat {
       tray(t, p, this.acts(p), this.motion),
       p.from && Date.now() - p.from.at < 1000 ? this.motion.enter("write", this.write(t, p), { rise: p.from.rise, fade: false, how: GLIDE }) : this.motion.box("write", this.write(t, p)),
       h_flex().h(28).mt(-4).pl(9).gap(12).items_center().text_size(12).text_color(t.dim)
-        .child(h_flex().min_w(0).gap(6).items_center().child(icon("folder", 12)).child(div().min_w(0).truncate().child(base(p.cwd))))
+        .child(role ? h_flex().min_w(0).gap(6).items_center().child(icon("agent", 12)).child(div().min_w(0).truncate().child(role.name)) : h_flex().min_w(0).gap(6).items_center().child(icon("folder", 12)).child(div().min_w(0).truncate().child(base(p.cwd))))
         .children(p.branch ? [h_flex().min_w(0).gap(6).items_center().child(icon("git-branch", 12)).child(div().min_w(0).truncate().child(p.branch))] : [])
-        .child(div().flex_1()).child(this.pickMode(t, p)),
+        .child(div().flex_1()).child(role ? this.pickRole(t, p) : this.pickMode(t, p)),
     ].filter(Boolean))).id(`kit-dock-${p.id}`), ({ h }, cx) => { if (p.foot === h) return; p.foot = h; if (this.next === p.id) cx.notify(); });
   }
   /** The card stays while one question follows another: only what is in it changes. */

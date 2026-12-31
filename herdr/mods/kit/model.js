@@ -2,7 +2,8 @@
 import { day, T, Tn } from "./lang.js";
 
 const HOME = /^(\/(Users|home)\/[^/]+|\/root)\/*$/;
-export const base = path => HOME.test(path ?? "") ? "~" : (path ?? "").replace(/\/+$/, "").split("/").pop() || "/";
+const strip = path => (path ?? "").replace(/^\\\\\?\\/, "").replace(/[\\/]+$/, "");
+export const base = path => HOME.test(path ?? "") ? "~" : strip(path).split(/[\\/]/).pop() || "/";
 /** Where a row is: its project, and for a terminal the folder in it where it has gone. */
 export function whereOf(r) {
   const name = base(r.project), sub = r.kind === "shell" && r.cwd?.startsWith(`${r.project}/`) ? r.cwd.slice(r.project.length + 1).split("/") : [];

@@ -1,0 +1,9 @@
+{
+  "model": "bailian/deepseek-v4.1-flash-1214",
+  "agents": {
+    "build": {
+      "model": "bailian/deepseek-v4.1-flash-1214"
+    }
+  },
+  "default_agent": "pm"
+}

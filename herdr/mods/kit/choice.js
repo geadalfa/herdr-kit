@@ -5,11 +5,14 @@ export const suits = (model, { effort, speed }) => ({
   ...(speed && speed !== "default" && !model.speeds?.some(s => s.id === speed) ? { speed: "default" } : {})
 });
 
+/** "Bailian / DeepSeek V4.1 Flash 1214" -> "DeepSeek V4.1 Flash 1214": provider names don't fit the picker. */
+const short = name => { const cut = name.indexOf(" / "); return cut >= 0 ? name.slice(cut + 3) : name; };
+
 /** "claude-opus-5-6[1m]" and "opus" are both "Opus 5.6". */
 export function modelName(id, models = []) {
   if (!id) return null;
   const known = models.find(m => m.id === id && m.id !== "default");
-  if (known) return (known.name || id).replace(/^GPT-/, "");
+  if (known) return short((known.name || id).replace(/^GPT-/, ""));
   const m = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?![\d])/.exec(id);
   return m ? `${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2]}${m[3] ? `.${m[3]}` : ""}` : id.replace(/^gpt-/, "");
 }

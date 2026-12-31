@@ -9,6 +9,7 @@ import { face } from "./font.js";
 import { measured } from "./size.js";
 import * as store from "./store.js";
 import { icon, line } from "./ui.js";
+import { ROLES, roleOfAnyPath } from "./roles.js";
 import { where } from "./where.js";
 
 // Heights around the field: how far it has to go when the first message is sent. FOOT: what a conversation has under it.
@@ -38,7 +39,7 @@ export class Fresh {
         .child(div().flex_none().child(d.project ? T("What shall we do in") : T("What shall we do?"))).children(d.project ? [h_flex().min_w(0).child(div().min_w(0).truncate().font_semibold().child(base(d.project))).child(div().flex_none().child("?"))] : []))
       .child(measured(div().id("kit-fresh-write").w(wide), s => { this.tall = s.h; }).child(write))
       .child(h_flex().w(wide).h(SIZE.row).pt(6).px(6).gap(2).items_center().text_size(12.5)
-        .child(this.projects(t, d)).children(d.project ? this.places(t, d) : [])
+        .child(this.role(t, d)).child(this.projects(t, d)).children(d.project ? this.places(t, d) : [])
         .child(div().flex_1()).child(right))
       .child(h_flex().w(wide).h(SIZE.said).px(8).children(said ? [said] : []));
   }
@@ -61,6 +62,13 @@ export class Fresh {
     } });
   }
   choose(project) { this.filter?.set_value(""); store.setDraft({ project, tree: null }); store.choose(project); }
+
+  /** The AI role of a new thread: choosing one points the draft at that role's project. */
+  role(t, d) {
+    const { chat } = this, m = chat.menus, cur = roleOfAnyPath(d.project);
+    const label = [icon("agent", 13), div().min_w(0).truncate().child(cur ? cur.name : T("Role")), down(t)];
+    return m.menu(t, "role-new", label, { about: cur ? T`Role: ${cur.note}` : T("Choose an AI role"), width: 280, anchor: "top_left", items: () => ROLES.map(r => m.item(t, `kit-role-new-${r.id}`, cur?.id === r.id, r.name, r.note, () => this.choose(r.path))) });
+  }
 
   /** Two choices: the branch, and whether to work where it is or in a new worktree from it. */
   places(t, d) {
